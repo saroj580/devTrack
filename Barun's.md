@@ -3,7 +3,6 @@
 > **Notice:** This document is the personal log of **Barun**. 
 Here is the Markdown content you can use for `Barun's.md`:
 
-```markdown
 # 🛑 Hands Off! This File Belongs to Barun
 
 > **Notice:** You are only allowed to edit, touch, or modify this file if your name is **Barun**.  

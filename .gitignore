@@ -1,0 +1,8 @@
+node_modules
+*.pyc
+.env
+__pycache__
+.pytest_cache
+*.log
+.github
+

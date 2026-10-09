@@ -10,11 +10,14 @@ from rest_framework_simplejwt.views import (
     TokenRefreshView,
 )
 
-from projects.views import TaskViewSet
+from projects.views import CommentViewSet, TaskViewSet
 from users.views import RegisterView
 
 task_router = DefaultRouter()
 task_router.register(r'', TaskViewSet, basename='task')
+
+comment_router = DefaultRouter()
+comment_router.register(r'', CommentViewSet, basename='comment')
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -24,9 +27,12 @@ urlpatterns = [
     path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('api/register/', RegisterView.as_view(), name='auth_register'),
 
-    # Projects & Nested Tasks Endpoints
+    # Projects & Nested Router Endpoints
     path('api/projects/', include('projects.urls')),
 
     # Direct Tasks CRUD Endpoints (/api/tasks/)
     path('api/tasks/', include(task_router.urls)),
+
+    # Direct Comments CRUD Endpoints (/api/comments/)
+    path('api/comments/', include(comment_router.urls)),
 ]

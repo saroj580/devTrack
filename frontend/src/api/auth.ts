@@ -1,0 +1,27 @@
+import { apiClient } from './client'
+import type {
+  AuthTokens,
+  LoginCredentials,
+  RegisterData,
+  RegisterResponse,
+  TokenRefreshResponse,
+} from './types'
+
+export const authApi = {
+  async login(credentials: LoginCredentials): Promise<AuthTokens> {
+    const response = await apiClient.post<AuthTokens>('/api/token/', credentials)
+    return response.data
+  },
+
+  async register(data: RegisterData): Promise<RegisterResponse> {
+    const response = await apiClient.post<RegisterResponse>('/api/register/', data)
+    return response.data
+  },
+
+  async refreshToken(refresh: string): Promise<TokenRefreshResponse> {
+    const response = await apiClient.post<TokenRefreshResponse>('/api/token/refresh/', {
+      refresh,
+    })
+    return response.data
+  },
+}

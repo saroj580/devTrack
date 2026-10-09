@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Activity,
   Bell,
@@ -8,6 +8,7 @@ import {
   Code2,
   Folder,
   LayoutDashboard,
+  LogOut,
   Plus,
   Settings,
   Sun,
@@ -16,8 +17,20 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { useAuth } from '@/hooks/useAuth'
 
 export function Dashboard() {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  const handleLogout = () => {
+    logout()
+    navigate('/login')
+  }
+
+  const username = user?.username || 'Developer'
+  const initials = username.slice(0, 2).toUpperCase()
+
   return (
     <div className="flex min-h-screen bg-slate-50 font-sans text-slate-900">
       {/* PERSISTENT LEFT SIDEBAR */}
@@ -109,16 +122,28 @@ export function Dashboard() {
 
         {/* Bottom User Card */}
         <div className="border-t border-slate-100 p-4">
-          <div className="flex items-center gap-3 rounded-xl p-2 hover:bg-slate-50 transition-colors cursor-pointer">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 font-bold text-white text-sm">
-              N
+          <div className="flex items-center justify-between gap-2 rounded-xl p-2 hover:bg-slate-50 transition-colors">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 font-bold text-white text-sm">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-slate-900">
+                  {username}
+                </p>
+                <p className="truncate text-xs text-slate-500">
+                  {user?.email || 'developer@devtrack.io'}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-slate-900">
-                Ken Kaneki
-              </p>
-              <p className="truncate text-xs text-slate-500">ken@kaneki.com</p>
-            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="p-1.5 text-slate-400 hover:text-red-600 transition-colors rounded-lg hover:bg-red-50"
+              title="Log out"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </aside>
@@ -156,8 +181,8 @@ export function Dashboard() {
             >
               <Sun className="h-4 w-4" />
             </button>
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 text-xs font-semibold text-slate-800">
-              KK
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
+              {initials}
             </div>
           </div>
         </header>
@@ -168,7 +193,7 @@ export function Dashboard() {
           <div className="flex items-center justify-between mb-8">
             <div>
               <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-                Welcome back, Ken!
+                Welcome back, {username}!
               </h2>
               <p className="text-sm text-slate-500 mt-1">
                 Here's an overview of your projects and tasks.

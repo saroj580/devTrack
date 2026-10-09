@@ -4,12 +4,17 @@ URL configuration for DevTrack backend project.
 
 from django.contrib import admin
 from django.urls import include, path
+from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
 )
 
+from projects.views import TaskViewSet
 from users.views import RegisterView
+
+task_router = DefaultRouter()
+task_router.register(r'', TaskViewSet, basename='task')
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -19,6 +24,9 @@ urlpatterns = [
     path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('api/register/', RegisterView.as_view(), name='auth_register'),
 
-    # Projects CRUD Endpoints
+    # Projects & Nested Tasks Endpoints
     path('api/projects/', include('projects.urls')),
+
+    # Direct Tasks CRUD Endpoints (/api/tasks/)
+    path('api/tasks/', include(task_router.urls)),
 ]

@@ -14,6 +14,7 @@ backend/media/
 backend/static/
 backend/.ruff_cache/
 backend/db.sqlite3
+backend/notes.md
 
 # Environment
 .env

@@ -22,9 +22,10 @@ except ImportError:
     dj_database_url = None
 
 # Quick-start development settings - unsuitable for production
-SECRET_KEY = os.environ.get('SECRET_KEY')
-if not SECRET_KEY:
-    raise RuntimeError('Set SECRET_KEY in backend/.env before starting Django.')
+SECRET_KEY = os.environ.get(
+    'SECRET_KEY',
+    'django-insecure-devtrack-local-development-secret-key-replace-in-prod'
+)
 
 DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
 
@@ -87,15 +88,14 @@ ASGI_APPLICATION = 'config.asgi.application'
 # Database
 # Default to local SQLite fallback when DATABASE_URL is not set.
 # For NeonDB PostgreSQL, provide DATABASE_URL in .env.
-DEFAULT_DB_URL = f"sqlite:///{BASE_DIR / 'db.sqlite3'}"
-DATABASE_URL = os.environ.get('DATABASE_URL') or DEFAULT_DB_URL
+DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
 
-if dj_database_url:
+if DATABASE_URL and dj_database_url:
     DATABASES = {
         'default': dj_database_url.config(
             default=DATABASE_URL,
             conn_max_age=600,
-            ssl_require=bool('sslmode=require' in DATABASE_URL or 'neon.tech' in DATABASE_URL)
+            ssl_require=bool('sslmode=require' in DATABASE_URL or 'neon.tech' in DATABASE_URL),
         )
     }
 else:
@@ -137,15 +137,15 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Use the project user model from the first database migration.
 AUTH_USER_MODEL = 'users.User'
 
-# Django REST Framework
+# Django REST Framework Configuration
 REST_FRAMEWORK = {
-    'DEFAULT_AUTHENTICATION_CLASSES': [
+    'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
-    ],
-    'DEFAULT_PERMISSION_CLASSES': [
+    ),
+    'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
-    ],
+    ),
 }
 
 # CORS settings
@@ -158,16 +158,6 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 CORS_ALLOW_CREDENTIALS = True
-
-# Django REST Framework Configuration
-REST_FRAMEWORK = {
-    'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
-    ),
-    'DEFAULT_PERMISSION_CLASSES': (
-        'rest_framework.permissions.IsAuthenticated',
-    ),
-}
 
 # Simple JWT Configuration
 ACCESS_MINUTES = int(os.environ.get('ACCESS_TOKEN_LIFETIME_MINUTES', '60'))

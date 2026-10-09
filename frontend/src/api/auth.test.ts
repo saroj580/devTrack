@@ -1,0 +1,148 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import {
+  ACCESS_TOKEN_KEY,
+  REFRESH_TOKEN_KEY,
+  USER_KEY,
+  clearAuthStorage,
+  extractErrorMessage,
+  apiClient,
+} from './client'
+import { authApi } from './auth'
+
+const storageMock = (() => {
+  let store: Record<string, string> = {}
+  return {
+    getItem: (key: string) => store[key] ?? null,
+    setItem: (key: string, value: string) => {
+      store[key] = value.toString()
+    },
+    removeItem: (key: string) => {
+      delete store[key]
+    },
+    clear: () => {
+      store = {}
+    },
+  }
+})()
+
+Object.defineProperty(globalThis, 'localStorage', {
+  value: storageMock,
+  writable: true,
+})
+
+describe('Auth Client & Utilities', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('manages local storage tokens correctly', () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'test_access')
+    localStorage.setItem(REFRESH_TOKEN_KEY, 'test_refresh')
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: 1, username: 'test' }))
+
+    expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBe('test_access')
+
+    clearAuthStorage()
+
+    expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBeNull()
+    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull()
+    expect(localStorage.getItem(USER_KEY)).toBeNull()
+  })
+
+  it('extracts human-readable error messages from DRF response', () => {
+    const drfError = {
+      isAxiosError: true,
+      response: {
+        data: {
+          detail: 'No active account found with the given credentials',
+        },
+      },
+    }
+    expect(extractErrorMessage(drfError)).toBe(
+      'No active account found with the given credentials'
+    )
+
+    const drfFieldErrors = {
+      isAxiosError: true,
+      response: {
+        data: {
+          email: ['A user with this email already exists.'],
+          password: ['This password is too short.'],
+        },
+      },
+    }
+    expect(extractErrorMessage(drfFieldErrors)).toContain(
+      'email: A user with this email already exists.'
+    )
+    expect(extractErrorMessage(drfFieldErrors)).toContain(
+      'password: This password is too short.'
+    )
+  })
+
+  it('handles network error message gracefully', () => {
+    const networkError = {
+      isAxiosError: true,
+      message: 'Network Error',
+    }
+    expect(extractErrorMessage(networkError)).toBe(
+      'Unable to connect to the server. Please check your backend connection.'
+    )
+  })
+
+  it('calls login endpoint with correct payload', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: { access: 'acc_123', refresh: 'ref_123' },
+    })
+
+    const result = await authApi.login({
+      username: 'devuser',
+      password: 'password123',
+    })
+
+    expect(postSpy).toHaveBeenCalledWith('/api/token/', {
+      username: 'devuser',
+      password: 'password123',
+    })
+    expect(result.access).toBe('acc_123')
+    expect(result.refresh).toBe('ref_123')
+  })
+
+  it('calls register endpoint with correct payload', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: {
+        user: { id: 1, username: 'newuser', email: 'new@example.com' },
+        access: 'acc_456',
+        refresh: 'ref_456',
+        message: 'User registered successfully.',
+      },
+    })
+
+    const result = await authApi.register({
+      username: 'newuser',
+      email: 'new@example.com',
+      password: 'password123',
+    })
+
+    expect(postSpy).toHaveBeenCalledWith('/api/register/', {
+      username: 'newuser',
+      email: 'new@example.com',
+      password: 'password123',
+    })
+    expect(result.user.username).toBe('newuser')
+    expect(result.access).toBe('acc_456')
+  })
+
+  it('calls refresh endpoint with refresh token', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: { access: 'new_acc_789' },
+    })
+
+    const result = await authApi.refreshToken('ref_123')
+
+    expect(postSpy).toHaveBeenCalledWith('/api/token/refresh/', {
+      refresh: 'ref_123',
+    })
+    expect(result.access).toBe('new_acc_789')
+  })
+})

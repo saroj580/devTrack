@@ -9,6 +9,7 @@ class Project(models.Model):
     """
 
     name = models.CharField(max_length=200)
+    title = models.CharField(max_length=200, blank=True, default='')
     description = models.TextField(blank=True, default='')
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -27,8 +28,15 @@ class Project(models.Model):
     class Meta:
         ordering = ('-created_at',)
 
+    def save(self, *args, **kwargs):
+        if not self.title and self.name:
+            self.title = self.name
+        elif not self.name and self.title:
+            self.name = self.title
+        super().save(*args, **kwargs)
+
     def __str__(self) -> str:
-        return self.name
+        return self.name or self.title
 
 
 class ProjectMember(models.Model):
@@ -67,3 +75,97 @@ class ProjectMember(models.Model):
 
     def __str__(self) -> str:
         return f'{self.user.username} ({self.role}) in {self.project.name}'
+
+
+class Task(models.Model):
+    """
+    Represents a work item belonging to a project with lifecycle status,
+    priority, and optional user assignment.
+    """
+
+    STATUS_BACKLOG = 'BACKLOG'
+    STATUS_IN_PROGRESS = 'IN_PROGRESS'
+    STATUS_REVIEW = 'REVIEW'
+    STATUS_DONE = 'DONE'
+
+    STATUS_CHOICES = (
+        (STATUS_BACKLOG, 'Backlog'),
+        (STATUS_IN_PROGRESS, 'In Progress'),
+        (STATUS_REVIEW, 'Review'),
+        (STATUS_DONE, 'Done'),
+    )
+
+    PRIORITY_LOW = 'LOW'
+    PRIORITY_MEDIUM = 'MEDIUM'
+    PRIORITY_HIGH = 'HIGH'
+
+    PRIORITY_CHOICES = (
+        (PRIORITY_LOW, 'Low'),
+        (PRIORITY_MEDIUM, 'Medium'),
+        (PRIORITY_HIGH, 'High'),
+    )
+
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True, default='')
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_BACKLOG,
+    )
+    priority = models.CharField(
+        max_length=20,
+        choices=PRIORITY_CHOICES,
+        default=PRIORITY_MEDIUM,
+    )
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name='tasks',
+    )
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='assigned_tasks',
+    )
+    creator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='created_tasks',
+    )
+    due_date = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+
+    def __str__(self) -> str:
+        return f'{self.title} [{self.status}] ({self.project.name})'
+
+
+class Comment(models.Model):
+    """
+    Represents discussion and contextual feedback attached to a task.
+    """
+
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='comments',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='task_comments',
+    )
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('created_at',)
+
+    def __str__(self) -> str:
+        return f'Comment by {self.author.username} on {self.task.title}'

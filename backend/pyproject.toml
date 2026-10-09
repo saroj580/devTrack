@@ -4,3 +4,6 @@ extend-exclude = [
     "*/migrations/*",
     "venv",
 ]
+
+[tool.ruff.lint]
+ignore = ["EXE001"]

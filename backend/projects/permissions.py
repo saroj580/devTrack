@@ -2,7 +2,7 @@ from rest_framework import permissions
 from rest_framework.request import Request
 from rest_framework.views import APIView
 
-from .models import Project
+from .models import Project, Task
 
 
 class IsProjectOwnerOrMember(permissions.BasePermission):
@@ -23,3 +23,18 @@ class IsProjectOwnerOrMember(permissions.BasePermission):
 
         # Write/Update/Delete permissions are restricted to the owner
         return obj.owner_id == user.id
+
+
+class IsProjectMemberForTask(permissions.BasePermission):
+    """
+    Object-level permission allowing users to view or mutate a task only if
+    they belong to the parent Project (as owner or member).
+    """
+
+    def has_object_permission(self, request: Request, view: APIView, obj: Task) -> bool:
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+
+        project = obj.project
+        return project.owner_id == user.id or project.members.filter(id=user.id).exists()

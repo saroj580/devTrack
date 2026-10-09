@@ -1,0 +1,223 @@
+from django.contrib.auth import get_user_model
+from rest_framework import status
+from rest_framework.test import APITestCase
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from projects.models import Project, ProjectMember, Task
+
+User = get_user_model()
+
+
+class TasksAPITests(APITestCase):
+    """Test suite validating Tasks API CRUD and assignment permissions."""
+
+    def setUp(self):
+        # User 1: Project Owner
+        self.owner = User.objects.create_user(
+            username='project_owner',
+            email='owner@example.com',
+            password='Password123!',
+        )
+        # User 2: Team Member
+        self.member = User.objects.create_user(
+            username='team_member',
+            email='member@example.com',
+            password='Password123!',
+        )
+        # User 3: Outsider (Not a member of the project)
+        self.outsider = User.objects.create_user(
+            username='outsider_user',
+            email='outsider@example.com',
+            password='Password123!',
+        )
+
+        # Setup Project and Member
+        self.project = Project.objects.create(
+            name='DevTrack Tasks API',
+            owner=self.owner,
+        )
+        ProjectMember.objects.create(
+            project=self.project,
+            user=self.member,
+            role=ProjectMember.ROLE_MEMBER,
+        )
+
+        # Tokens
+        self.owner_token = str(RefreshToken.for_user(self.owner).access_token)
+        self.member_token = str(RefreshToken.for_user(self.member).access_token)
+        self.outsider_token = str(RefreshToken.for_user(self.outsider).access_token)
+
+    def authenticate(self, token: str):
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+    def test_unauthenticated_request_rejected(self):
+        """Verify unauthenticated requests cannot access tasks API."""
+        response = self.client.get('/api/tasks/')
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        response = self.client.post('/api/tasks/', {'title': 'Task without token'})
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_create_task_by_project_member_success(self):
+        """Verify project member can create a task and is set as creator."""
+        self.authenticate(self.member_token)
+        payload = {
+            'title': 'Design Database Schema',
+            'description': 'Map PostgreSQL tables',
+            'project_id': self.project.id,
+            'status': Task.STATUS_IN_PROGRESS,
+            'priority': Task.PRIORITY_HIGH,
+        }
+        response = self.client.post('/api/tasks/', payload)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['title'], payload['title'])
+        self.assertEqual(response.data['status'], Task.STATUS_IN_PROGRESS)
+        self.assertEqual(response.data['priority'], Task.PRIORITY_HIGH)
+        self.assertEqual(response.data['creator']['id'], self.member.id)
+        self.assertIsNone(response.data['assignee'])
+
+    def test_task_assignment_to_project_member_succeeds(self):
+        """Verify assigning task to a valid project member succeeds."""
+        self.authenticate(self.owner_token)
+        payload = {
+            'title': 'Implement JWT Auth',
+            'project_id': self.project.id,
+            'assignee_id': self.member.id,
+        }
+        response = self.client.post('/api/tasks/', payload)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNotNone(response.data['assignee'])
+        self.assertEqual(response.data['assignee']['id'], self.member.id)
+        self.assertEqual(response.data['assignee']['username'], self.member.username)
+
+    def test_task_assignment_to_project_owner_succeeds(self):
+        """Verify assigning task to the project owner succeeds."""
+        self.authenticate(self.member_token)
+        payload = {
+            'title': 'Architecture Review',
+            'project_id': self.project.id,
+            'assignee_id': self.owner.id,
+        }
+        response = self.client.post('/api/tasks/', payload)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['assignee']['id'], self.owner.id)
+
+    def test_task_assignment_to_non_member_rejected(self):
+        """
+        Verify users who are not members of the parent Project cannot
+        be assigned its tasks.
+        """
+        self.authenticate(self.owner_token)
+        payload = {
+            'title': 'Attempt Illegal Assignment',
+            'project_id': self.project.id,
+            'assignee_id': self.outsider.id,
+        }
+        response = self.client.post('/api/tasks/', payload)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('assignee', response.data)
+        self.assertIn(
+            'Tasks can only be assigned to users who are members of the parent Project.',
+            str(response.data['assignee']),
+        )
+
+    def test_non_member_cannot_create_task_in_project(self):
+        """Verify users who do not belong to a project cannot create tasks in it."""
+        self.authenticate(self.outsider_token)
+        payload = {
+            'title': 'Intruder Task',
+            'project_id': self.project.id,
+        }
+        response = self.client.post('/api/tasks/', payload)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('project', response.data)
+
+    def test_user_can_only_fetch_tasks_from_accessible_projects(self):
+        """Verify users only fetch tasks belonging to projects they belong to."""
+        # Task in Project 1 (accessible to owner & member)
+        task1 = Task.objects.create(
+            title='Project 1 Task',
+            project=self.project,
+            creator=self.owner,
+        )
+
+        # Inaccessible Project 2 owned by outsider
+        outsider_project = Project.objects.create(
+            name='Outsider Project',
+            owner=self.outsider,
+        )
+        task2 = Task.objects.create(
+            title='Project 2 Task',
+            project=outsider_project,
+            creator=self.outsider,
+        )
+
+        # Member should only see task1
+        self.authenticate(self.member_token)
+        response = self.client.get('/api/tasks/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        task_ids = [t['id'] for t in response.data]
+        self.assertIn(task1.id, task_ids)
+        self.assertNotIn(task2.id, task_ids)
+
+    def test_user_cannot_retrieve_task_in_inaccessible_project(self):
+        """Verify accessing a task from an inaccessible project returns 404."""
+        outsider_project = Project.objects.create(
+            name='Secret Project',
+            owner=self.outsider,
+        )
+        private_task = Task.objects.create(
+            title='Secret Task',
+            project=outsider_project,
+            creator=self.outsider,
+        )
+
+        self.authenticate(self.member_token)
+        response = self.client.get(f'/api/tasks/{private_task.id}/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_update_task_status_and_reassignment_validation(self):
+        """Verify task status update works and reassignment to non-member is blocked."""
+        task = Task.objects.create(
+            title='Implement Drag Drop',
+            project=self.project,
+            creator=self.owner,
+            status=Task.STATUS_BACKLOG,
+        )
+
+        self.authenticate(self.member_token)
+
+        # Valid update
+        update_res = self.client.patch(
+            f'/api/tasks/{task.id}/',
+            {'status': Task.STATUS_IN_PROGRESS, 'assignee_id': self.member.id},
+        )
+        self.assertEqual(update_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(update_res.data['status'], Task.STATUS_IN_PROGRESS)
+        self.assertEqual(update_res.data['assignee']['id'], self.member.id)
+
+        # Invalid reassignment to non-member
+        invalid_res = self.client.patch(
+            f'/api/tasks/{task.id}/',
+            {'assignee_id': self.outsider.id},
+        )
+        self.assertEqual(invalid_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('assignee', invalid_res.data)
+
+    def test_delete_task_success(self):
+        """Verify project member can delete task."""
+        task = Task.objects.create(
+            title='Delete Me',
+            project=self.project,
+            creator=self.owner,
+        )
+
+        self.authenticate(self.member_token)
+        response = self.client.delete(f'/api/tasks/{task.id}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Task.objects.filter(id=task.id).exists())

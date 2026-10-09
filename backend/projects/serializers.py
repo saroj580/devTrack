@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from .models import Project, ProjectMember
+from .models import Project, ProjectMember, Task
 
 User = get_user_model()
 
@@ -66,3 +66,101 @@ class ProjectSerializer(serializers.ModelSerializer):
         if not trimmed:
             raise serializers.ValidationError('Project name cannot be empty.')
         return trimmed
+
+
+class TaskProjectSerializer(serializers.ModelSerializer):
+    """Minimal representation of parent project in task contexts."""
+
+    class Meta:
+        model = Project
+        fields = ('id', 'name')
+        read_only_fields = fields
+
+
+class TaskSerializer(serializers.ModelSerializer):
+    """
+    Serializer for Task CRUD operations with project membership
+    validation on assignment.
+    """
+
+    project = TaskProjectSerializer(read_only=True)
+    project_id = serializers.PrimaryKeyRelatedField(
+        queryset=Project.objects.all(),
+        source='project',
+        write_only=True,
+    )
+    assignee = ProjectMemberUserSerializer(read_only=True)
+    assignee_id = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        source='assignee',
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    creator = ProjectMemberUserSerializer(read_only=True)
+    status = serializers.ChoiceField(
+        choices=Task.STATUS_CHOICES,
+        default=Task.STATUS_BACKLOG,
+    )
+    priority = serializers.ChoiceField(
+        choices=Task.PRIORITY_CHOICES,
+        default=Task.PRIORITY_MEDIUM,
+    )
+
+    class Meta:
+        model = Task
+        fields = (
+            'id',
+            'title',
+            'description',
+            'status',
+            'priority',
+            'project',
+            'project_id',
+            'assignee',
+            'assignee_id',
+            'creator',
+            'due_date',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = ('id', 'creator', 'created_at', 'updated_at')
+
+    def validate_title(self, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise serializers.ValidationError('Task title cannot be empty.')
+        return trimmed
+
+    def validate(self, attrs):
+        project = attrs.get('project') or (self.instance.project if self.instance else None)
+
+        if not project:
+            raise serializers.ValidationError({'project_id': 'Project is required.'})
+
+        # Ensure requesting user belongs to the project
+        request = self.context.get('request')
+        if request and request.user and request.user.is_authenticated:
+            user = request.user
+            is_member = (
+                project.owner_id == user.id
+                or project.members.filter(id=user.id).exists()
+            )
+            if not is_member:
+                raise serializers.ValidationError(
+                    {'project': 'You must be a member of the project to create or edit tasks.'}
+                )
+
+        # Enforce assignment validation: assignee must be project owner or member
+        if 'assignee' in attrs and attrs['assignee'] is not None:
+            assignee = attrs['assignee']
+            is_assignee_member = (
+                assignee.id == project.owner_id
+                or project.members.filter(id=assignee.id).exists()
+            )
+            if not is_assignee_member:
+                raise serializers.ValidationError(
+                    {'assignee': 'Tasks can only be assigned to users who are members of the parent Project.'}
+                )
+
+        return attrs

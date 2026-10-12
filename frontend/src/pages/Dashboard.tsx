@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
@@ -12,42 +12,114 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  Moon,
   Plus,
   Settings,
   Sun,
   Trash2,
   TrendingUp,
-  User,
+  UserPlus,
   Users,
 } from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
 import { projectsApi } from '@/api/projects'
-import type { Project } from '@/api/types'
+import { tasksApi } from '@/api/tasks'
+import type { NotificationItem, Project, ProjectMember, Task } from '@/api/types'
 import { CreateProjectModal } from '@/components/projects/CreateProjectModal'
+import { InviteMemberModal } from '@/components/projects/InviteMemberModal'
+import { CreateTaskModal } from '@/components/tasks/CreateTaskModal'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { useAuth } from '@/hooks/useAuth'
+
+type DashboardTab = 'overview' | 'projects' | 'tasks' | 'team' | 'settings'
 
 export function Dashboard() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
+  // Navigation tab state
+  const [activeTab, setActiveTab] = useState<DashboardTab>('overview')
+
+  // Data state
   const [projects, setProjects] = useState<Project[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
-  const [deletingId, setDeletingId] = useState<number | null>(null)
 
+  // Modals state
+  const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false)
+  const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false)
+  const [isInviteMemberOpen, setIsInviteMemberOpen] = useState(false)
+  const [inviteModalProjectId, setInviteModalProjectId] = useState<number | undefined>(undefined)
+
+  // Task filter state
+  const [taskFilterStatus, setTaskFilterStatus] = useState<string>('ALL')
+
+  // Action loading states
+  const [deletingProjectId, setDeletingProjectId] = useState<number | null>(null)
+  const [deletingTaskId, setDeletingTaskId] = useState<number | null>(null)
+
+  // Topbar notifications state
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
+  const [notifications, setNotifications] = useState<NotificationItem[]>([
+    {
+      id: '1',
+      title: 'Task Assigned',
+      message: 'You have been assigned to "Implement JWT Auth".',
+      time: '10m ago',
+      read: false,
+      type: 'task',
+    },
+    {
+      id: '2',
+      title: 'Project Collaboration',
+      message: 'Collaborators can now be invited to your projects.',
+      time: '1h ago',
+      read: false,
+      type: 'member',
+    },
+    {
+      id: '3',
+      title: 'Welcome to DevTrack',
+      message: 'Your developer workspace is ready.',
+      time: '1d ago',
+      read: true,
+      type: 'system',
+    },
+  ])
+
+  // Topbar theme state
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    return localStorage.getItem('devtrack_theme') === 'dark' || document.documentElement.classList.contains('dark')
+  })
+
+  // Theme effect
+  useEffect(() => {
+    if (isDark) {
+      document.documentElement.classList.add('dark')
+      localStorage.setItem('devtrack_theme', 'dark')
+    } else {
+      document.documentElement.classList.remove('dark')
+      localStorage.setItem('devtrack_theme', 'light')
+    }
+  }, [isDark])
+
+  // Fetch initial data
   useEffect(() => {
     let isMounted = true
 
-    const fetchProjects = async () => {
+    const loadData = async () => {
       setIsLoading(true)
       setError(null)
       try {
-        const data = await projectsApi.getAll()
+        const [projectsData, tasksData] = await Promise.all([
+          projectsApi.getAll(),
+          tasksApi.getAll(),
+        ])
         if (isMounted) {
-          setProjects(data)
+          setProjects(projectsData)
+          setTasks(tasksData)
         }
       } catch (err) {
         if (isMounted) {
@@ -60,12 +132,28 @@ export function Dashboard() {
       }
     }
 
-    fetchProjects()
+    loadData()
 
     return () => {
       isMounted = false
     }
   }, [])
+
+  // Dynamic calculated metrics
+  const stats = useMemo(() => {
+    const totalProjects = projects.length
+    const activeTasks = tasks.filter((t) => t.status !== 'DONE').length
+    const doneTasks = tasks.filter((t) => t.status === 'DONE').length
+    const completionRate = tasks.length > 0 ? Math.round((doneTasks / tasks.length) * 100) : 0
+    return {
+      totalProjects,
+      activeTasks,
+      doneTasks,
+      completionRate,
+    }
+  }, [projects, tasks])
+
+  const unreadNotificationsCount = notifications.filter((n) => !n.read).length
 
   const handleLogout = () => {
     logout()
@@ -76,35 +164,89 @@ export function Dashboard() {
     setProjects((prev) => [newProject, ...prev])
   }
 
+  const handleTaskCreated = (newTask: Task) => {
+    setTasks((prev) => [newTask, ...prev])
+  }
+
+  const handleMemberInvited = (projectId: number, member: ProjectMember) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId ? { ...p, members_count: p.members_count + 1 } : p
+      )
+    )
+    setNotifications((prev) => [
+      {
+        id: `invite-${Date.now()}`,
+        title: 'Team Member Added',
+        message: `${member.user.username} was added to the project.`,
+        time: 'Just now',
+        read: false,
+        type: 'member',
+      },
+      ...prev,
+    ])
+  }
+
   const handleDeleteProject = async (projectId: number, projectName: string) => {
-    if (!window.confirm(`Are you sure you want to delete "${projectName}"? This action cannot be undone.`)) {
+    if (!window.confirm(`Are you sure you want to delete "${projectName}"? This will also delete all associated tasks.`)) {
       return
     }
 
-    setDeletingId(projectId)
+    setDeletingProjectId(projectId)
     try {
       await projectsApi.delete(projectId)
       setProjects((prev) => prev.filter((p) => p.id !== projectId))
+      setTasks((prev) => prev.filter((t) => t.project.id !== projectId))
     } catch (err) {
       alert(extractErrorMessage(err))
     } finally {
-      setDeletingId(null)
+      setDeletingProjectId(null)
     }
   }
+
+  const handleDeleteTask = async (taskId: number) => {
+    setDeletingTaskId(taskId)
+    try {
+      await tasksApi.delete(taskId)
+      setTasks((prev) => prev.filter((t) => t.id !== taskId))
+    } catch (err) {
+      alert(extractErrorMessage(err))
+    } finally {
+      setDeletingTaskId(null)
+    }
+  }
+
+  const handleTaskStatusChange = async (taskId: number, newStatus: 'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE') => {
+    try {
+      const updated = await tasksApi.update(taskId, { status: newStatus })
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)))
+    } catch (err) {
+      alert(extractErrorMessage(err))
+    }
+  }
+
+  const markAllNotificationsRead = () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+  }
+
+  const filteredTasks = useMemo(() => {
+    if (taskFilterStatus === 'ALL') return tasks
+    return tasks.filter((t) => t.status === taskFilterStatus)
+  }, [tasks, taskFilterStatus])
 
   const username = user?.username || 'Developer'
   const initials = username.slice(0, 2).toUpperCase()
 
   return (
-    <div className="flex min-h-screen bg-slate-50 font-sans text-slate-900">
+    <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 transition-colors">
       {/* PERSISTENT LEFT SIDEBAR */}
-      <aside className="w-64 border-r border-slate-200 bg-white flex flex-col justify-between shrink-0">
+      <aside className="w-64 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between shrink-0">
         <div>
           {/* Brand Header */}
-          <div className="h-16 flex items-center px-6 border-b border-slate-100">
+          <div className="h-16 flex items-center px-6 border-b border-slate-100 dark:border-slate-800">
             <Link to="/" className="flex items-center gap-2.5">
-              <Code2 className="h-6 w-6 text-blue-600" />
-              <span className="text-xl font-bold tracking-tight text-slate-900">
+              <Code2 className="h-6 w-6 text-blue-600 dark:text-blue-500" />
+              <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                 DevTrack
               </span>
             </Link>
@@ -112,87 +254,106 @@ export function Dashboard() {
 
           {/* Navigation Links */}
           <div className="p-4">
-            <p className="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
-              Overview
+            <p className="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-3">
+              Workspace
             </p>
             <nav className="space-y-1">
-              <Link
-                to="/dashboard"
-                className="flex items-center gap-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-600"
+              <button
+                type="button"
+                onClick={() => setActiveTab('overview')}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'overview'
+                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                }`}
               >
                 <LayoutDashboard className="h-4 w-4" />
                 <span>Dashboard</span>
-              </Link>
-              <a
-                href="#projects"
-                className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('projects')}
+                className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'projects'
+                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                }`}
               >
                 <div className="flex items-center gap-3">
-                  <Folder className="h-4 w-4 text-slate-500" />
+                  <Folder className="h-4 w-4" />
                   <span>Projects</span>
                 </div>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-semibold">
                   {projects.length}
                 </span>
-              </a>
-              <a
-                href="#tasks"
-                className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('tasks')}
+                className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'tasks'
+                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                }`}
               >
-                <CheckSquare className="h-4 w-4 text-slate-500" />
-                <span>Tasks</span>
-              </a>
-              <a
-                href="#calendar"
-                className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                <div className="flex items-center gap-3">
+                  <CheckSquare className="h-4 w-4" />
+                  <span>Tasks</span>
+                </div>
+                <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-semibold">
+                  {tasks.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('team')}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'team'
+                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                }`}
               >
-                <Calendar className="h-4 w-4 text-slate-500" />
-                <span>Calendar</span>
-              </a>
-              <a
-                href="#analytics"
-                className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-              >
-                <TrendingUp className="h-4 w-4 text-slate-500" />
-                <span>Analytics</span>
-              </a>
+                <Users className="h-4 w-4" />
+                <span>Team & Members</span>
+              </button>
             </nav>
 
             {/* Account Section */}
-            <p className="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 mt-8 mb-3">
+            <p className="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mt-8 mb-3">
               Account
             </p>
             <nav className="space-y-1">
-              <a
-                href="#profile"
-                className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'settings'
+                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                }`}
               >
-                <User className="h-4 w-4 text-slate-500" />
-                <span>Profile</span>
-              </a>
-              <a
-                href="#settings"
-                className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-              >
-                <Settings className="h-4 w-4 text-slate-500" />
+                <Settings className="h-4 w-4" />
                 <span>Settings</span>
-              </a>
+              </button>
             </nav>
           </div>
         </div>
 
         {/* Bottom User Card */}
-        <div className="border-t border-slate-100 p-4">
-          <div className="flex items-center justify-between gap-2 rounded-xl p-2 hover:bg-slate-50 transition-colors">
+        <div className="border-t border-slate-100 dark:border-slate-800 p-4">
+          <div className="flex items-center justify-between gap-2 rounded-xl p-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 font-bold text-white text-sm">
                 {initials}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-slate-900">
+                <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                   {username}
                 </p>
-                <p className="truncate text-xs text-slate-500">
+                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                   {user?.email || 'developer@devtrack.io'}
                 </p>
               </div>
@@ -200,7 +361,7 @@ export function Dashboard() {
             <button
               type="button"
               onClick={handleLogout}
-              className="p-1.5 text-slate-400 hover:text-red-600 transition-colors rounded-lg hover:bg-red-50"
+              className="p-1.5 text-slate-400 hover:text-red-600 transition-colors rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30"
               title="Log out"
             >
               <LogOut className="h-4 w-4" />
@@ -212,41 +373,100 @@ export function Dashboard() {
       {/* MAIN CONTENT AREA */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar */}
-        <header className="h-16 border-b border-slate-200 bg-white flex items-center justify-between px-8">
+        <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between px-8 relative z-20">
           <div className="flex items-center gap-3">
             <LayoutDashboard className="h-5 w-5 text-slate-500" />
-            <h1 className="text-base font-semibold text-slate-900">Dashboard</h1>
+            <h1 className="text-base font-semibold capitalize text-slate-900 dark:text-white">
+              {activeTab}
+            </h1>
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Action Buttons */}
             <Button
               size="sm"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="rounded-lg gap-1.5 shadow-sm bg-blue-600 hover:bg-blue-700 text-white"
+              onClick={() => setIsCreateTaskOpen(true)}
+              disabled={projects.length === 0}
+              variant="outline"
+              className="gap-1.5 shadow-xs text-xs font-semibold"
+            >
+              <CheckSquare className="h-3.5 w-3.5 text-emerald-600" />
+              Add Task
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={() => setIsCreateProjectOpen(true)}
+              className="rounded-lg gap-1.5 shadow-sm bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
             >
               <Plus className="h-4 w-4" />
               New Project
             </Button>
+
+            {/* Notification Bell with Dropdown */}
             <div className="relative">
               <button
                 type="button"
-                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition-colors relative cursor-pointer"
+                onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
+                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors relative cursor-pointer"
                 aria-label="Notifications"
               >
                 <Bell className="h-4 w-4" />
-                <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white">
-                  3
-                </span>
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white">
+                    {unreadNotificationsCount}
+                  </span>
+                )}
               </button>
+
+              {/* Notification Popover Dropdown */}
+              {isNotificationsOpen && (
+                <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-white dark:bg-slate-900 p-4 shadow-xl border border-slate-200 dark:border-slate-800 z-50">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <span className="font-bold text-sm text-slate-900 dark:text-white">Notifications</span>
+                    <button
+                      type="button"
+                      onClick={markAllNotificationsRead}
+                      className="text-xs text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Mark all as read
+                    </button>
+                  </div>
+                  <div className="mt-3 space-y-2.5 max-h-64 overflow-y-auto">
+                    {notifications.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`p-2.5 rounded-xl text-xs transition-colors ${
+                          item.read
+                            ? 'bg-slate-50 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400'
+                            : 'bg-blue-50/70 dark:bg-blue-950/40 text-slate-900 dark:text-white border border-blue-100 dark:border-blue-900'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between font-semibold">
+                          <span>{item.title}</span>
+                          <span className="text-[10px] text-slate-400">{item.time}</span>
+                        </div>
+                        <p className="mt-1 leading-relaxed text-[11px] text-slate-500 dark:text-slate-400">{item.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
+
+            {/* Dark Mode Theme Toggle */}
             <button
               type="button"
-              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition-colors cursor-pointer"
+              onClick={() => setIsDark(!isDark)}
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               aria-label="Toggle theme"
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
-              <Sun className="h-4 w-4" />
+              {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </button>
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
+
+            {/* Profile Avatar */}
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950 text-xs font-semibold text-blue-700 dark:text-blue-300">
               {initials}
             </div>
           </div>
@@ -257,28 +477,20 @@ export function Dashboard() {
           {/* Welcome Banner */}
           <div className="flex items-center justify-between mb-8">
             <div>
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+              <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                 Welcome back, {username}!
               </h2>
-              <p className="text-sm text-slate-500 mt-1">
-                Here&apos;s an overview of your active projects and development workspace.
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                Here&apos;s a live overview of your projects, tasks, and team collaborations.
               </p>
             </div>
-            <Button
-              size="sm"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="rounded-lg gap-1.5 shadow-sm bg-blue-600 hover:bg-blue-700 text-white"
-            >
-              <Plus className="h-4 w-4" />
-              New Project
-            </Button>
           </div>
 
           {/* Error Banner */}
           {error && (
             <div
               role="alert"
-              className="mb-8 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+              className="mb-8 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/30 p-4 text-sm text-red-800 dark:text-red-300"
             >
               <div className="flex items-center gap-3">
                 <AlertCircle className="h-5 w-5 text-red-600 shrink-0" />
@@ -295,229 +507,475 @@ export function Dashboard() {
             </div>
           )}
 
-          {/* 4 STAT CARDS */}
+          {/* DYNAMIC STAT CARDS */}
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 mb-8">
             {/* Total Projects */}
-            <Card className="p-6 border-slate-100 shadow-xs">
+            <Card className="p-6 border-slate-100 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    Total Projects
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Projects</p>
+                  <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+                    {isLoading ? '-' : stats.totalProjects}
                   </p>
-                  <p className="mt-2 text-3xl font-bold text-slate-900">
-                    {isLoading ? '-' : projects.length}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-emerald-600">
-                    Active workspaces
-                  </p>
+                  <p className="mt-1 text-xs font-semibold text-blue-600">Active workspaces</p>
                 </div>
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400">
                   <Folder className="h-6 w-6" />
                 </div>
               </div>
             </Card>
 
             {/* Active Tasks */}
-            <Card className="p-6 border-slate-100 shadow-xs">
+            <Card className="p-6 border-slate-100 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    Active Tasks
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Tasks</p>
+                  <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+                    {isLoading ? '-' : stats.activeTasks}
                   </p>
-                  <p className="mt-2 text-3xl font-bold text-slate-900">0</p>
-                  <p className="mt-1 text-xs font-semibold text-emerald-600">
-                    Sprint underway
-                  </p>
+                  <p className="mt-1 text-xs font-semibold text-emerald-600">In backlog / progress</p>
                 </div>
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400">
                   <CheckSquare className="h-6 w-6" />
                 </div>
               </div>
             </Card>
 
-            {/* Hours Logged */}
-            <Card className="p-6 border-slate-100 shadow-xs">
+            {/* Completed Tasks */}
+            <Card className="p-6 border-slate-100 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    Hours Logged
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Done Tasks</p>
+                  <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+                    {isLoading ? '-' : stats.doneTasks}
                   </p>
-                  <p className="mt-2 text-3xl font-bold text-slate-900">0h</p>
-                  <p className="mt-1 text-xs font-semibold text-purple-600">
-                    This sprint
-                  </p>
+                  <p className="mt-1 text-xs font-semibold text-purple-600">Successfully closed</p>
                 </div>
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400">
                   <Clock className="h-6 w-6" />
                 </div>
               </div>
             </Card>
 
             {/* Completion Rate */}
-            <Card className="p-6 border-slate-100 shadow-xs">
+            <Card className="p-6 border-slate-100 dark:border-slate-800 dark:bg-slate-900 shadow-xs">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    Completion Rate
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Completion Rate</p>
+                  <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+                    {isLoading ? '-' : `${stats.completionRate}%`}
                   </p>
-                  <p className="mt-2 text-3xl font-bold text-slate-900">0%</p>
-                  <p className="mt-1 text-xs font-semibold text-amber-600">
-                    Milestones reached
-                  </p>
+                  <p className="mt-1 text-xs font-semibold text-amber-600">Sprint progress</p>
                 </div>
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400">
                   <TrendingUp className="h-6 w-6" />
                 </div>
               </div>
             </Card>
           </div>
 
-          {/* ACTIVE PROJECTS SECTION */}
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Active Projects
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Projects you own or collaborate on
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsCreateModalOpen(true)}
-                className="gap-1.5 text-xs font-medium"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                New Project
-              </Button>
-            </div>
-
-            {/* Projects Grid */}
-            {isLoading ? (
-              <div className="flex min-h-48 items-center justify-center rounded-2xl border border-slate-200/60 bg-white p-12">
-                <div className="flex flex-col items-center gap-3 text-slate-500">
-                  <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-                  <p className="text-sm font-medium">Loading your projects...</p>
+          {/* TAB 1: OVERVIEW OR PROJECTS VIEW */}
+          {(activeTab === 'overview' || activeTab === 'projects') && (
+            <div className="space-y-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Active Projects</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Projects you own or collaborate on
+                  </p>
                 </div>
-              </div>
-            ) : projects.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-white p-12 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-4">
-                  <FolderPlus className="h-7 w-7" />
-                </div>
-                <h4 className="text-base font-bold text-slate-900">
-                  No projects yet
-                </h4>
-                <p className="mt-1.5 max-w-sm text-sm text-slate-500">
-                  Get started by creating your first software project to organize tasks and track progress.
-                </p>
                 <Button
-                  onClick={() => setIsCreateModalOpen(true)}
-                  className="mt-6 gap-2 bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
+                  size="sm"
+                  onClick={() => setIsCreateProjectOpen(true)}
+                  className="gap-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white"
                 >
-                  <Plus className="h-4 w-4" />
-                  Create Your First Project
+                  <Plus className="h-3.5 w-3.5" />
+                  New Project
                 </Button>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {projects.map((project) => (
-                  <Card
-                    key={project.id}
-                    className="flex flex-col justify-between rounded-2xl border-slate-200/80 bg-white p-6 shadow-xs hover:shadow-md transition-shadow"
+
+              {isLoading ? (
+                <div className="flex min-h-48 items-center justify-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12">
+                  <div className="flex flex-col items-center gap-3 text-slate-500">
+                    <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+                    <p className="text-sm font-medium">Loading workspaces...</p>
+                  </div>
+                </div>
+              ) : projects.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-600 mb-4">
+                    <FolderPlus className="h-7 w-7" />
+                  </div>
+                  <h4 className="text-base font-bold text-slate-900 dark:text-white">No projects yet</h4>
+                  <p className="mt-1.5 max-w-sm text-sm text-slate-500 dark:text-slate-400">
+                    Create your first software development project to organize tasks and assign team members.
+                  </p>
+                  <Button
+                    onClick={() => setIsCreateProjectOpen(true)}
+                    className="mt-6 gap-2 bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
                   >
-                    <div>
-                      {/* Card Header */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                            <Folder className="h-5 w-5" />
+                    <Plus className="h-4 w-4" />
+                    Create Your First Project
+                  </Button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                  {projects.map((project) => (
+                    <Card
+                      key={project.id}
+                      className="flex flex-col justify-between rounded-2xl border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs hover:shadow-md transition-shadow"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400">
+                              <Folder className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <h4 className="truncate text-base font-bold text-slate-900 dark:text-white">
+                                {project.name}
+                              </h4>
+                              <p className="text-xs text-slate-400">Owner: {project.owner.username}</p>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <h4 className="truncate text-base font-bold text-slate-900">
-                              {project.name}
-                            </h4>
-                            <p className="text-xs text-slate-400">
-                              Owner: {project.owner.username}
-                            </p>
+
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                project.is_owner
+                                  ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {project.is_owner ? 'Owner' : 'Member'}
+                            </span>
+
+                            {project.is_owner && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProject(project.id, project.name)}
+                                disabled={deletingProjectId === project.id}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 transition-colors cursor-pointer"
+                                title="Delete project"
+                              >
+                                {deletingProjectId === project.id ? (
+                                  <Loader2 className="h-4 w-4 animate-spin text-red-600" />
+                                ) : (
+                                  <Trash2 className="h-4 w-4" />
+                                )}
+                              </button>
+                            )}
                           </div>
                         </div>
 
-                        {/* Owner / Member badge */}
+                        <p className="mt-4 line-clamp-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                          {project.description || <span className="italic text-slate-400">No description provided.</span>}
+                        </p>
+                      </div>
+
+                      <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
                         <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInviteModalProjectId(project.id)
+                              setIsInviteMemberOpen(true)
+                            }}
+                            className="inline-flex items-center gap-1.5 text-blue-600 hover:underline cursor-pointer"
+                          >
+                            <Users className="h-3.5 w-3.5" />
+                            <span>{project.members_count} members</span>
+                            <UserPlus className="h-3 w-3 ml-0.5 opacity-70" />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-slate-400">
+                          <Calendar className="h-3.5 w-3.5" />
+                          <span>{new Date(project.created_at).toLocaleDateString()}</span>
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: TASKS VIEW */}
+          {activeTab === 'tasks' && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Tasks Management</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    View, filter, and update task statuses across your projects
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => setIsCreateTaskOpen(true)}
+                    disabled={projects.length === 0}
+                    className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Task
+                  </Button>
+                </div>
+              </div>
+
+              {/* Status Filter Tabs */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {['ALL', 'BACKLOG', 'IN_PROGRESS', 'REVIEW', 'DONE'].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setTaskFilterStatus(s)}
+                    className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                      taskFilterStatus === s
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
+                    }`}
+                  >
+                    {s.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+
+              {filteredTasks.length === 0 ? (
+                <div className="rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
+                  <CheckSquare className="mx-auto h-12 w-12 text-slate-300 dark:text-slate-600 mb-3" />
+                  <h4 className="text-base font-bold text-slate-900 dark:text-white">No tasks found</h4>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    No tasks match the selected status filter. Click &quot;Add Task&quot; to create one.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredTasks.map((t) => (
+                    <div
+                      key={t.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs hover:border-slate-300 transition-colors"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2.5">
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                              project.is_owner
-                                ? 'bg-blue-50 text-blue-700 border border-blue-100'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                              t.status === 'DONE'
+                                ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/60'
+                                : t.status === 'IN_PROGRESS'
+                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60'
+                                : t.status === 'REVIEW'
+                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60'
+                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800'
                             }`}
                           >
-                            {project.is_owner ? 'Owner' : 'Member'}
+                            {t.status.replace('_', ' ')}
                           </span>
-
-                          {/* Delete button (Owner only) */}
-                          {project.is_owner && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteProject(project.id, project.name)}
-                              disabled={deletingId === project.id}
-                              className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors disabled:opacity-50"
-                              title="Delete project"
-                            >
-                              {deletingId === project.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin text-red-600" />
-                              ) : (
-                                <Trash2 className="h-4 w-4" />
-                              )}
-                            </button>
-                          )}
+                          <span className="text-xs font-semibold text-slate-400">• {t.project.name}</span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                              t.priority === 'HIGH'
+                                ? 'text-red-600 bg-red-50 dark:bg-red-950/40'
+                                : t.priority === 'MEDIUM'
+                                ? 'text-amber-600 bg-amber-50 dark:bg-amber-950/40'
+                                : 'text-slate-600 bg-slate-50 dark:bg-slate-800'
+                            }`}
+                          >
+                            {t.priority}
+                          </span>
                         </div>
+                        <h4 className="font-semibold text-sm text-slate-900 dark:text-white">{t.title}</h4>
+                        {t.description && <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">{t.description}</p>}
                       </div>
 
-                      {/* Description */}
-                      <p className="mt-4 line-clamp-2 text-sm leading-relaxed text-slate-600">
-                        {project.description || (
-                          <span className="italic text-slate-400">
-                            No description provided.
-                          </span>
-                        )}
-                      </p>
+                      <div className="flex items-center gap-3">
+                        <div className="text-right text-xs">
+                          <p className="text-slate-400">Assignee</p>
+                          <p className="font-medium text-slate-800 dark:text-slate-200">
+                            {t.assignee ? t.assignee.username : <span className="italic text-slate-400">Unassigned</span>}
+                          </p>
+                        </div>
+
+                        {/* Status switcher pills */}
+                        <div className="flex items-center border border-slate-200 dark:border-slate-800 rounded-lg p-0.5 text-xs">
+                          {(['BACKLOG', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const).map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => handleTaskStatusChange(t.id, s)}
+                              title={`Set ${s}`}
+                              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                                t.status === s ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-900'
+                              }`}
+                            >
+                              {s === 'IN_PROGRESS' ? 'Prog' : s === 'BACKLOG' ? 'Back' : s === 'REVIEW' ? 'Rev' : 'Done'}
+                            </button>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTask(t.id)}
+                          disabled={deletingTaskId === t.id}
+                          className="p-1.5 text-slate-400 hover:text-red-600 transition-colors rounded-lg cursor-pointer"
+                          title="Delete task"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
-                    {/* Card Footer Meta */}
-                    <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                      <div className="flex items-center gap-1.5">
-                        <Users className="h-3.5 w-3.5 text-slate-400" />
-                        <span>
-                          {project.members_count} {project.members_count === 1 ? 'member' : 'members'}
-                        </span>
+          {/* TAB 3: TEAM & COLLABORATION VIEW */}
+          {activeTab === 'team' && (
+            <div className="space-y-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Project Members & Collaborators</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Manage team access and assign developers to tasks
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => setIsInviteMemberOpen(true)}
+                  disabled={projects.length === 0}
+                  className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Invite Member
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {projects.map((p) => (
+                  <Card key={p.id} className="p-6 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                      <div>
+                        <h4 className="font-bold text-base text-slate-900 dark:text-white">{p.name}</h4>
+                        <p className="text-xs text-slate-400">Created by {p.owner.username}</p>
                       </div>
-                      <div className="flex items-center gap-1.5 text-slate-400">
-                        <Calendar className="h-3.5 w-3.5" />
-                        <span>
-                          {new Date(project.created_at).toLocaleDateString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setInviteModalProjectId(p.id)
+                          setIsInviteMemberOpen(true)
+                        }}
+                        className="text-xs gap-1"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        Add Member
+                      </Button>
+                    </div>
+                    <div className="mt-4 space-y-2">
+                      <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs">
+                        <div className="flex items-center gap-2">
+                          <div className="h-6 w-6 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-[10px]">
+                            {p.owner.username.slice(0, 2).toUpperCase()}
+                          </div>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">{p.owner.username}</span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold">
+                          OWNER
                         </span>
                       </div>
                     </div>
                   </Card>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
+
+          {/* TAB 4: SETTINGS VIEW */}
+          {activeTab === 'settings' && (
+            <div className="max-w-2xl space-y-6">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">Account & Preferences</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Manage your developer profile and application preferences
+                </p>
+              </div>
+
+              <Card className="p-6 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
+                <div className="flex items-center gap-4">
+                  <div className="h-14 w-14 rounded-2xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center shadow-md">
+                    {initials}
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-base text-slate-900 dark:text-white">{username}</h4>
+                    <p className="text-xs text-slate-400">{user?.email || 'developer@devtrack.io'}</p>
+                    <span className="mt-1 inline-block px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 text-[10px] font-bold">
+                      ACTIVE USER • ID #{user?.id ?? 1}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  <h5 className="font-bold text-xs uppercase text-slate-400 tracking-wider">Appearance</h5>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <div>
+                      <p className="font-semibold text-sm text-slate-800 dark:text-slate-200">Dark Theme</p>
+                      <p className="text-xs text-slate-500">Toggle between dark and light workspace interface</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsDark(!isDark)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                        isDark ? 'bg-blue-600' : 'bg-slate-200'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${
+                          isDark ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                  <div>
+                    <p className="font-semibold text-sm text-red-600">Sign Out</p>
+                    <p className="text-xs text-slate-400">Terminate your current authenticated session</p>
+                  </div>
+                  <Button variant="outline" onClick={handleLogout} className="text-xs text-red-600 border-red-200 hover:bg-red-50">
+                    Log Out
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          )}
         </main>
       </div>
 
-      {/* Project Creation Modal */}
+      {/* MODALS */}
       <CreateProjectModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
+        isOpen={isCreateProjectOpen}
+        onClose={() => setIsCreateProjectOpen(false)}
         onProjectCreated={handleProjectCreated}
+      />
+
+      <CreateTaskModal
+        isOpen={isCreateTaskOpen}
+        projects={projects}
+        onClose={() => setIsCreateTaskOpen(false)}
+        onTaskCreated={handleTaskCreated}
+      />
+
+      <InviteMemberModal
+        isOpen={isInviteMemberOpen}
+        projects={projects}
+        selectedProjectId={inviteModalProjectId}
+        onClose={() => {
+          setIsInviteMemberOpen(false)
+          setInviteModalProjectId(undefined)
+        }}
+        onMemberInvited={handleMemberInvited}
       />
     </div>
   )

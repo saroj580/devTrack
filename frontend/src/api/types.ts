@@ -35,10 +35,12 @@ export interface ApiErrorResponse {
   detail?: string
   message?: string
   name?: string[]
+  title?: string[]
   description?: string[]
   username?: string[]
   email?: string[]
   password?: string[]
+  assignee?: string[]
   non_field_errors?: string[]
   [key: string]: unknown
 }
@@ -64,3 +66,60 @@ export interface UpdateProjectData {
   description?: string
 }
 
+export interface ProjectMember {
+  id: number
+  user: User
+  role: 'ADMIN' | 'MEMBER'
+  joined_at: string
+}
+
+export interface Task {
+  id: number
+  title: string
+  description: string
+  status: 'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'
+  priority: 'LOW' | 'MEDIUM' | 'HIGH'
+  project: { id: number; name: string }
+  assignee: User | null
+  creator: User
+  due_date: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CreateTaskData {
+  title: string
+  description?: string
+  project_id: number
+  assignee_id?: number | null
+  status?: 'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'
+  priority?: 'LOW' | 'MEDIUM' | 'HIGH'
+  due_date?: string | null
+}
+
+export interface UpdateTaskData {
+  title?: string
+  description?: string
+  assignee_id?: number | null
+  status?: 'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'
+  priority?: 'LOW' | 'MEDIUM' | 'HIGH'
+  due_date?: string | null
+}
+
+export interface Comment {
+  id: number
+  task_id?: number
+  author: User
+  content: string
+  created_at: string
+  updated_at: string
+}
+
+export interface NotificationItem {
+  id: string
+  title: string
+  message: string
+  time: string
+  read: boolean
+  type: 'project' | 'task' | 'member' | 'system'
+}

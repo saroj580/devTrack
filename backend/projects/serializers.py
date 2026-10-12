@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from .models import Project, ProjectMember, Task
+from .models import Comment, Project, ProjectMember, Task
 
 User = get_user_model()
 
@@ -164,3 +164,54 @@ class TaskSerializer(serializers.ModelSerializer):
                 )
 
         return attrs
+
+
+class CommentSerializer(serializers.ModelSerializer):
+    """Serializer for Task comments."""
+
+    author = ProjectMemberUserSerializer(read_only=True)
+    task_id = serializers.PrimaryKeyRelatedField(
+        queryset=Task.objects.all(),
+        source='task',
+        write_only=True,
+    )
+
+    class Meta:
+        model = Comment
+        fields = ('id', 'task_id', 'author', 'content', 'created_at', 'updated_at')
+        read_only_fields = ('id', 'author', 'created_at', 'updated_at')
+
+    def validate_content(self, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise serializers.ValidationError('Comment content cannot be empty.')
+        return trimmed
+
+    def validate(self, attrs):
+        task = attrs.get('task') or (self.instance.task if self.instance else None)
+        if not task:
+            raise serializers.ValidationError({'task_id': 'Task is required.'})
+
+        request = self.context.get('request')
+        if request and request.user and request.user.is_authenticated:
+            project = task.project
+            is_member = (
+                project.owner_id == request.user.id
+                or project.members.filter(id=request.user.id).exists()
+            )
+            if not is_member:
+                raise serializers.ValidationError(
+                    {'task': 'You must be a member of the project to comment on this task.'}
+                )
+        return attrs
+
+
+class InviteMemberSerializer(serializers.Serializer):
+    """Serializer for adding/inviting a member to a project."""
+
+    username_or_email = serializers.CharField(required=True)
+    role = serializers.ChoiceField(
+        choices=ProjectMember.ROLE_CHOICES,
+        default=ProjectMember.ROLE_MEMBER,
+    )
+

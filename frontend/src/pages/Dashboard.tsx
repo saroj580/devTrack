@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
@@ -9,6 +9,8 @@ import {
   Folder,
   FolderPlus,
   LayoutDashboard,
+  LayoutGrid,
+  List,
   Loader2,
   LogOut,
   Moon,
@@ -27,6 +29,8 @@ import type { NotificationItem, Project, ProjectMember, Task } from '@/api/types
 import { CreateProjectModal } from '@/components/projects/CreateProjectModal'
 import { InviteMemberModal } from '@/components/projects/InviteMemberModal'
 import { CreateTaskModal } from '@/components/tasks/CreateTaskModal'
+import { KanbanBoard } from '@/components/tasks/KanbanBoard'
+import { TaskDetailModal } from '@/components/tasks/TaskDetailModal'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { useAuth } from '@/hooks/useAuth'
@@ -51,42 +55,103 @@ export function Dashboard() {
   const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false)
   const [isInviteMemberOpen, setIsInviteMemberOpen] = useState(false)
   const [inviteModalProjectId, setInviteModalProjectId] = useState<number | undefined>(undefined)
+  const [selectedTaskForDetail, setSelectedTaskForDetail] = useState<Task | null>(null)
 
-  // Task filter state
+  // Task view mode & filter state (Issue #10)
+  const [viewMode, setViewMode] = useState<'board' | 'list'>('board')
+  const [selectedProjectFilter, setSelectedProjectFilter] = useState<number | 'ALL'>('ALL')
   const [taskFilterStatus, setTaskFilterStatus] = useState<string>('ALL')
 
   // Action loading states
   const [deletingProjectId, setDeletingProjectId] = useState<number | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<number | null>(null)
 
-  // Topbar notifications state
+  // Dynamic Topbar notifications state
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
-  const [notifications, setNotifications] = useState<NotificationItem[]>([
-    {
-      id: '1',
-      title: 'Task Assigned',
-      message: 'You have been assigned to "Implement JWT Auth".',
-      time: '10m ago',
-      read: false,
-      type: 'task',
-    },
-    {
-      id: '2',
-      title: 'Project Collaboration',
-      message: 'Collaborators can now be invited to your projects.',
-      time: '1h ago',
-      read: false,
-      type: 'member',
-    },
-    {
-      id: '3',
-      title: 'Welcome to DevTrack',
-      message: 'Your developer workspace is ready.',
-      time: '1d ago',
-      read: true,
-      type: 'system',
-    },
-  ])
+  const notifRef = useRef<HTMLDivElement>(null)
+  const [readNotifIds, setReadNotifIds] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('devtrack_read_notifs') || '[]')
+    } catch {
+      return []
+    }
+  })
+
+  // Dynamic notifications generated from live workspace projects and tasks
+  const notifications = useMemo<NotificationItem[]>(() => {
+    const list: NotificationItem[] = []
+
+    // 1. Tasks assigned to current user
+    tasks.forEach((t) => {
+      if (t.assignee && user && t.assignee.id === user.id) {
+        list.push({
+          id: `task-assign-${t.id}`,
+          title: 'Task Assigned',
+          message: `You are assigned to "${t.title}" in ${t.project.name}.`,
+          time: new Date(t.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+          read: readNotifIds.includes(`task-assign-${t.id}`),
+          type: 'task',
+        })
+      }
+    })
+
+    // 2. High priority tasks
+    tasks.forEach((t) => {
+      if (t.priority === 'HIGH' && t.status !== 'DONE') {
+        list.push({
+          id: `task-urgent-${t.id}`,
+          title: 'High Priority Alert',
+          message: `"${t.title}" in ${t.project.name} is marked as HIGH priority.`,
+          time: new Date(t.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+          read: readNotifIds.includes(`task-urgent-${t.id}`),
+          type: 'task',
+        })
+      }
+    })
+
+    // 3. Tasks in review
+    tasks.forEach((t) => {
+      if (t.status === 'REVIEW') {
+        list.push({
+          id: `task-review-${t.id}`,
+          title: 'Ready for Review',
+          message: `"${t.title}" in ${t.project.name} is awaiting review.`,
+          time: new Date(t.updated_at || t.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+          read: readNotifIds.includes(`task-review-${t.id}`),
+          type: 'task',
+        })
+      }
+    })
+
+    // 4. Projects workspace
+    projects.forEach((p) => {
+      list.push({
+        id: `project-${p.id}`,
+        title: 'Project Workspace',
+        message: `Project "${p.name}" has ${p.members_count} team member(s).`,
+        time: new Date(p.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        read: readNotifIds.includes(`project-${p.id}`),
+        type: 'project',
+      })
+    })
+
+    return list
+  }, [tasks, projects, user, readNotifIds])
+
+  // Click outside to close notifications popover
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setIsNotificationsOpen(false)
+      }
+    }
+    if (isNotificationsOpen) {
+      document.addEventListener('mousedown', handleClickOutside)
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [isNotificationsOpen])
 
   // Topbar theme state
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -225,13 +290,29 @@ export function Dashboard() {
   }
 
   const markAllNotificationsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+    const allIds = notifications.map((n) => n.id)
+    setReadNotifIds(allIds)
+    localStorage.setItem('devtrack_read_notifs', JSON.stringify(allIds))
+  }
+
+  const handleTaskUpdated = (updated: Task) => {
+    setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+  }
+
+  const handleTaskDeleted = (taskId: number) => {
+    setTasks((prev) => prev.filter((t) => t.id !== taskId))
   }
 
   const filteredTasks = useMemo(() => {
-    if (taskFilterStatus === 'ALL') return tasks
-    return tasks.filter((t) => t.status === taskFilterStatus)
-  }, [tasks, taskFilterStatus])
+    let result = tasks
+    if (selectedProjectFilter !== 'ALL') {
+      result = result.filter((t) => t.project.id === selectedProjectFilter)
+    }
+    if (taskFilterStatus !== 'ALL') {
+      result = result.filter((t) => t.status === taskFilterStatus)
+    }
+    return result
+  }, [tasks, selectedProjectFilter, taskFilterStatus])
 
   const username = user?.username || 'Developer'
   const initials = username.slice(0, 2).toUpperCase()
@@ -407,7 +488,7 @@ export function Dashboard() {
             </Button>
 
             {/* Notification Bell with Dropdown */}
-            <div className="relative">
+            <div ref={notifRef} className="relative">
               <button
                 type="button"
                 onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
@@ -426,32 +507,42 @@ export function Dashboard() {
               {isNotificationsOpen && (
                 <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-white dark:bg-slate-900 p-4 shadow-xl border border-slate-200 dark:border-slate-800 z-50">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                    <span className="font-bold text-sm text-slate-900 dark:text-white">Notifications</span>
-                    <button
-                      type="button"
-                      onClick={markAllNotificationsRead}
-                      className="text-xs text-blue-600 hover:underline cursor-pointer"
-                    >
-                      Mark all as read
-                    </button>
+                    <span className="font-bold text-sm text-slate-900 dark:text-white">
+                      Notifications ({notifications.length})
+                    </span>
+                    {unreadNotificationsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllNotificationsRead}
+                        className="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        Mark all as read
+                      </button>
+                    )}
                   </div>
                   <div className="mt-3 space-y-2.5 max-h-64 overflow-y-auto">
-                    {notifications.map((item) => (
-                      <div
-                        key={item.id}
-                        className={`p-2.5 rounded-xl text-xs transition-colors ${
-                          item.read
-                            ? 'bg-slate-50 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400'
-                            : 'bg-blue-50/70 dark:bg-blue-950/40 text-slate-900 dark:text-white border border-blue-100 dark:border-blue-900'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between font-semibold">
-                          <span>{item.title}</span>
-                          <span className="text-[10px] text-slate-400">{item.time}</span>
-                        </div>
-                        <p className="mt-1 leading-relaxed text-[11px] text-slate-500 dark:text-slate-400">{item.message}</p>
+                    {notifications.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-400">
+                        No notifications yet.
                       </div>
-                    ))}
+                    ) : (
+                      notifications.map((item) => (
+                        <div
+                          key={item.id}
+                          className={`p-2.5 rounded-xl text-xs transition-colors ${
+                            item.read
+                              ? 'bg-slate-50 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400'
+                              : 'bg-blue-50/70 dark:bg-blue-950/40 text-slate-900 dark:text-white border border-blue-100 dark:border-blue-900'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-semibold">
+                            <span>{item.title}</span>
+                            <span className="text-[10px] text-slate-400">{item.time}</span>
+                          </div>
+                          <p className="mt-1 leading-relaxed text-[11px] text-slate-500 dark:text-slate-400">{item.message}</p>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -703,17 +794,63 @@ export function Dashboard() {
             </div>
           )}
 
-          {/* TAB 2: TASKS VIEW */}
+          {/* TAB 2: TASKS VIEW (Issue #9 & #10) */}
           {activeTab === 'tasks' && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Tasks Management</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    View, filter, and update task statuses across your projects
+                    Interactive Kanban board and sprint tasks across your projects
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Project Selector Filter */}
+                  <select
+                    value={selectedProjectFilter}
+                    onChange={(e) =>
+                      setSelectedProjectFilter(
+                        e.target.value === 'ALL' ? 'ALL' : Number(e.target.value)
+                      )
+                    }
+                    className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs text-slate-800 dark:text-slate-200 cursor-pointer focus:outline-hidden"
+                  >
+                    <option value="ALL">All Projects ({tasks.length})</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  {/* View Mode Toggle: Board vs List */}
+                  <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-800 p-0.5 bg-slate-100 dark:bg-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('board')}
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                        viewMode === 'board'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                      Board
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('list')}
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                        viewMode === 'list'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      <List className="h-3.5 w-3.5" />
+                      List
+                    </button>
+                  </div>
+
                   <Button
                     size="sm"
                     onClick={() => setIsCreateTaskOpen(true)}
@@ -726,108 +863,121 @@ export function Dashboard() {
                 </div>
               </div>
 
-              {/* Status Filter Tabs */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {['ALL', 'BACKLOG', 'IN_PROGRESS', 'REVIEW', 'DONE'].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setTaskFilterStatus(s)}
-                    className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                      taskFilterStatus === s
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
-                    }`}
-                  >
-                    {s.replace('_', ' ')}
-                  </button>
-                ))}
-              </div>
-
-              {filteredTasks.length === 0 ? (
-                <div className="rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
-                  <CheckSquare className="mx-auto h-12 w-12 text-slate-300 dark:text-slate-600 mb-3" />
-                  <h4 className="text-base font-bold text-slate-900 dark:text-white">No tasks found</h4>
-                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    No tasks match the selected status filter. Click &quot;Add Task&quot; to create one.
-                  </p>
-                </div>
+              {/* View 1: Interactive Kanban Board (Issue #10) */}
+              {viewMode === 'board' ? (
+                <KanbanBoard
+                  tasks={filteredTasks}
+                  onTaskClick={(t) => setSelectedTaskForDetail(t)}
+                  onTaskStatusChange={handleTaskStatusChange}
+                />
               ) : (
-                <div className="space-y-3">
-                  {filteredTasks.map((t) => (
-                    <div
-                      key={t.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs hover:border-slate-300 transition-colors"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                              t.status === 'DONE'
-                                ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/60'
-                                : t.status === 'IN_PROGRESS'
-                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60'
-                                : t.status === 'REVIEW'
-                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60'
-                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800'
-                            }`}
-                          >
-                            {t.status.replace('_', ' ')}
-                          </span>
-                          <span className="text-xs font-semibold text-slate-400">• {t.project.name}</span>
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                              t.priority === 'HIGH'
-                                ? 'text-red-600 bg-red-50 dark:bg-red-950/40'
-                                : t.priority === 'MEDIUM'
-                                ? 'text-amber-600 bg-amber-50 dark:bg-amber-950/40'
-                                : 'text-slate-600 bg-slate-50 dark:bg-slate-800'
-                            }`}
-                          >
-                            {t.priority}
-                          </span>
-                        </div>
-                        <h4 className="font-semibold text-sm text-slate-900 dark:text-white">{t.title}</h4>
-                        {t.description && <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">{t.description}</p>}
-                      </div>
+                /* View 2: Classic List View */
+                <div className="space-y-4">
+                  {/* Status Filter Tabs */}
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {['ALL', 'BACKLOG', 'IN_PROGRESS', 'REVIEW', 'DONE'].map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setTaskFilterStatus(s)}
+                        className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                          taskFilterStatus === s
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50'
+                        }`}
+                      >
+                        {s.replace('_', ' ')}
+                      </button>
+                    ))}
+                  </div>
 
-                      <div className="flex items-center gap-3">
-                        <div className="text-right text-xs">
-                          <p className="text-slate-400">Assignee</p>
-                          <p className="font-medium text-slate-800 dark:text-slate-200">
-                            {t.assignee ? t.assignee.username : <span className="italic text-slate-400">Unassigned</span>}
-                          </p>
-                        </div>
-
-                        {/* Status switcher pills */}
-                        <div className="flex items-center border border-slate-200 dark:border-slate-800 rounded-lg p-0.5 text-xs">
-                          {(['BACKLOG', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const).map((s) => (
-                            <button
-                              key={s}
-                              type="button"
-                              onClick={() => handleTaskStatusChange(t.id, s)}
-                              title={`Set ${s}`}
-                              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                                t.status === s ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-900'
-                              }`}
-                            >
-                              {s === 'IN_PROGRESS' ? 'Prog' : s === 'BACKLOG' ? 'Back' : s === 'REVIEW' ? 'Rev' : 'Done'}
-                            </button>
-                          ))}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTask(t.id)}
-                          disabled={deletingTaskId === t.id}
-                          className="p-1.5 text-slate-400 hover:text-red-600 transition-colors rounded-lg cursor-pointer"
-                          title="Delete task"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
+                  {filteredTasks.length === 0 ? (
+                    <div className="rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
+                      <CheckSquare className="mx-auto h-12 w-12 text-slate-300 dark:text-slate-600 mb-3" />
+                      <h4 className="text-base font-bold text-slate-900 dark:text-white">No tasks found</h4>
+                      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                        No tasks match the selected filter. Click &quot;Add Task&quot; to create one.
+                      </p>
                     </div>
-                  ))}
+                  ) : (
+                    <div className="space-y-3">
+                      {filteredTasks.map((t) => (
+                        <div
+                          key={t.id}
+                          onClick={() => setSelectedTaskForDetail(t)}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs hover:border-blue-400 dark:hover:border-blue-500 transition-all cursor-pointer"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                                  t.status === 'DONE'
+                                    ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/60'
+                                    : t.status === 'IN_PROGRESS'
+                                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60'
+                                    : t.status === 'REVIEW'
+                                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60'
+                                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800'
+                                }`}
+                              >
+                                {t.status.replace('_', ' ')}
+                              </span>
+                              <span className="text-xs font-semibold text-slate-400">• {t.project.name}</span>
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                  t.priority === 'HIGH'
+                                    ? 'text-red-600 bg-red-50 dark:bg-red-950/40'
+                                    : t.priority === 'MEDIUM'
+                                    ? 'text-amber-600 bg-amber-50 dark:bg-amber-950/40'
+                                    : 'text-slate-600 bg-slate-50 dark:bg-slate-800'
+                                }`}
+                              >
+                                {t.priority}
+                              </span>
+                            </div>
+                            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">{t.title}</h4>
+                            {t.description && <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">{t.description}</p>}
+                          </div>
+
+                          <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
+                            <div className="text-right text-xs">
+                              <p className="text-slate-400">Assignee</p>
+                              <p className="font-medium text-slate-800 dark:text-slate-200">
+                                {t.assignee ? t.assignee.username : <span className="italic text-slate-400">Unassigned</span>}
+                              </p>
+                            </div>
+
+                            {/* Status switcher pills */}
+                            <div className="flex items-center border border-slate-200 dark:border-slate-800 rounded-lg p-0.5 text-xs">
+                              {(['BACKLOG', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const).map((s) => (
+                                <button
+                                  key={s}
+                                  type="button"
+                                  onClick={() => handleTaskStatusChange(t.id, s)}
+                                  title={`Set ${s}`}
+                                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                                    t.status === s ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {s === 'IN_PROGRESS' ? 'Prog' : s === 'BACKLOG' ? 'Back' : s === 'REVIEW' ? 'Rev' : 'Done'}
+                                </button>
+                              ))}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTask(t.id)}
+                              disabled={deletingTaskId === t.id}
+                              className="p-1.5 text-slate-400 hover:text-red-600 transition-colors rounded-lg cursor-pointer"
+                              title="Delete task"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -979,6 +1129,15 @@ export function Dashboard() {
           setInviteModalProjectId(undefined)
         }}
         onMemberInvited={handleMemberInvited}
+      />
+
+      {/* Task Details & Comments Modal (Issue #9) */}
+      <TaskDetailModal
+        isOpen={Boolean(selectedTaskForDetail)}
+        task={selectedTaskForDetail}
+        onClose={() => setSelectedTaskForDetail(null)}
+        onTaskUpdated={handleTaskUpdated}
+        onTaskDeleted={handleTaskDeleted}
       />
     </div>
   )

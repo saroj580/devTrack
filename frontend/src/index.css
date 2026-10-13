@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
     --background: 210 40% 98%;
@@ -57,4 +59,9 @@ body {
   background-color: #f8fafc;
   color: #0f172a;
   min-height: 100vh;
+}
+
+html.dark body {
+  background-color: #020617;
+  color: #f8fafc;
 }

@@ -1,8 +1,11 @@
 import json
+import logging
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
+
+logger = logging.getLogger(__name__)
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -37,8 +40,8 @@ def verify_google_id_token(id_token: str) -> dict:
     except urllib.error.HTTPError as e:
         error_content = e.read().decode('utf-8', errors='ignore')
         raise ValueError(f"Google token verification failed: {error_content}")
-    except Exception as e:
-        raise ValueError(f"Error contacting Google authentication service: {str(e)}")
+    except urllib.error.URLError as e:
+        raise ValueError(f"Error contacting Google authentication service: {e!s}")
 
 
 def exchange_google_code(code: str, redirect_uri: str = '') -> dict:
@@ -73,8 +76,8 @@ def exchange_google_code(code: str, redirect_uri: str = '') -> dict:
     except urllib.error.HTTPError as e:
         error_content = e.read().decode('utf-8', errors='ignore')
         raise ValueError(f"Google authorization code exchange failed: {error_content}")
-    except Exception as e:
-        raise ValueError(f"Error contacting Google token endpoint: {str(e)}")
+    except urllib.error.URLError as e:
+        raise ValueError(f"Error contacting Google token endpoint: {e!s}")
 
 
 def get_or_create_google_user(payload: dict):
@@ -146,8 +149,10 @@ def exchange_github_code(code: str, redirect_uri: str = '') -> dict:
     try:
         with urllib.request.urlopen(token_req, timeout=10) as response:
             token_data = json.loads(response.read().decode('utf-8'))
-    except Exception as e:
-        raise ValueError(f"Error contacting GitHub token endpoint: {str(e)}")
+    except urllib.error.URLError as e:
+        raise ValueError(f"Error contacting GitHub token endpoint: {e!s}")
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Invalid JSON response from GitHub token endpoint: {e!s}")
 
     if 'error' in token_data:
         raise ValueError(token_data.get('error_description', 'Failed to exchange GitHub authorization code.'))
@@ -170,8 +175,10 @@ def exchange_github_code(code: str, redirect_uri: str = '') -> dict:
     try:
         with urllib.request.urlopen(user_req, timeout=10) as response:
             user_data = json.loads(response.read().decode('utf-8'))
-    except Exception as e:
-        raise ValueError(f"Error fetching GitHub profile: {str(e)}")
+    except urllib.error.URLError as e:
+        raise ValueError(f"Error fetching GitHub profile: {e!s}")
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Unable to decode GitHub user response: {e!s}")
 
     # Fetch primary email if not returned in public user profile
     email = (user_data.get('email') or '').strip().lower()
@@ -198,8 +205,10 @@ def exchange_github_code(code: str, redirect_uri: str = '') -> dict:
                             if item.get('verified'):
                                 email = item.get('email', '').strip().lower()
                                 break
-        except Exception:
-            pass
+        except urllib.error.URLError as e:
+            logger.warning("Failed to fetch GitHub emails: %s", e)
+        except json.JSONDecodeError as e:
+            logger.warning("Invalid JSON when fetching GitHub emails: %s", e)
 
     username = user_data.get('login', '').strip()
     if not email and username:
@@ -321,10 +330,10 @@ class GoogleAuthView(APIView):
 
         except ValueError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
+        except urllib.error.URLError as e:
             return Response(
-                {'detail': f'An unexpected error occurred during Google authentication: {str(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                {'detail': f'An unexpected network error occurred during Google authentication: {e!s}'},
+                status=status.HTTP_502_BAD_GATEWAY,
             )
 
 
@@ -388,10 +397,10 @@ class GitHubAuthView(APIView):
 
         except ValueError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
+        except urllib.error.URLError as e:
             return Response(
-                {'detail': f'An unexpected error occurred during GitHub authentication: {str(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                {'detail': f'An unexpected network error occurred during GitHub authentication: {e!s}'},
+                status=status.HTTP_502_BAD_GATEWAY,
             )
 
 

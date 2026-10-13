@@ -180,4 +180,44 @@ describe('Auth Client & Utilities', () => {
     expect(getSpy).toHaveBeenCalledWith('/api/auth/google/url/')
     expect(result.client_id).toBe('123')
   })
+
+  it('calls githubAuth endpoint with code payload', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: {
+        user: { id: 3, username: 'octodev', email: 'octo@github.dev' },
+        access: 'github_access_token',
+        refresh: 'github_refresh_token',
+        is_new_user: true,
+        message: 'GitHub authentication successful.',
+      },
+    })
+
+    const result = await authApi.githubAuth({
+      code: 'mock-github-auth-code',
+      redirect_uri: 'http://localhost:5173/auth/callback',
+    })
+
+    expect(postSpy).toHaveBeenCalledWith('/api/auth/github/', {
+      code: 'mock-github-auth-code',
+      redirect_uri: 'http://localhost:5173/auth/callback',
+    })
+    expect(result.user.username).toBe('octodev')
+    expect(result.access).toBe('github_access_token')
+    expect(result.is_new_user).toBe(true)
+  })
+
+  it('calls getGitHubAuthUrl endpoint', async () => {
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
+      data: {
+        url: 'https://github.com/login/oauth/authorize?client_id=gh-123',
+        client_id: 'gh-123',
+        redirect_uri: 'http://localhost:5173/auth/callback',
+      },
+    })
+
+    const result = await authApi.getGitHubAuthUrl()
+
+    expect(getSpy).toHaveBeenCalledWith('/api/auth/github/url/')
+    expect(result.client_id).toBe('gh-123')
+  })
 })

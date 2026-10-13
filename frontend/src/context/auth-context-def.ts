@@ -1,5 +1,7 @@
 import { createContext } from 'react'
 import type {
+  GitHubAuthPayload,
+  GitHubAuthResponse,
   GoogleAuthPayload,
   GoogleAuthResponse,
   LoginCredentials,
@@ -16,6 +18,7 @@ export interface AuthContextType {
   login: (credentials: LoginCredentials) => Promise<void>
   register: (data: RegisterData) => Promise<void>
   loginWithGoogle: (payload: GoogleAuthPayload) => Promise<GoogleAuthResponse>
+  loginWithGitHub: (payload: GitHubAuthPayload) => Promise<GitHubAuthResponse>
   logout: () => void
 }
 

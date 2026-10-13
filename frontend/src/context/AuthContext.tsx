@@ -7,6 +7,8 @@ import {
   clearAuthStorage,
 } from '@/api/client'
 import type {
+  GitHubAuthPayload,
+  GitHubAuthResponse,
   GoogleAuthPayload,
   GoogleAuthResponse,
   LoginCredentials,
@@ -109,6 +111,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return data
   }
 
+  const loginWithGitHub = async (payload: GitHubAuthPayload): Promise<GitHubAuthResponse> => {
+    const data = await authApi.githubAuth(payload)
+    localStorage.setItem(ACCESS_TOKEN_KEY, data.access)
+    localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh)
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user))
+
+    setToken(data.access)
+    setRefreshToken(data.refresh)
+    setUser(data.user)
+    return data
+  }
+
   const logout = (): void => {
     clearAuthStorage()
     setUser(null)
@@ -127,6 +141,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         loginWithGoogle,
+        loginWithGitHub,
         logout,
       }}
     >

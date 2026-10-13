@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
+import { GitHubLoginButton } from '@/components/auth/GitHubLoginButton'
 import { GoogleLoginButton } from '@/components/auth/GoogleLoginButton'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
@@ -203,8 +204,11 @@ export default function Register() {
               </div>
             </div>
 
-            {/* Google OAuth Button */}
-            <GoogleLoginButton text="signup_with" />
+            {/* OAuth Providers */}
+            <div className="space-y-3">
+              <GoogleLoginButton text="signup_with" />
+              <GitHubLoginButton text="signup_with" />
+            </div>
 
             <div className="mt-6 border-t border-slate-100 pt-6 text-center text-sm text-slate-600">
               Already have an account?{' '}

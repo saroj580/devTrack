@@ -180,3 +180,12 @@ GOOGLE_CALLBACK_URL = os.environ.get(
     'http://localhost:8000/api/auth/google/callback'
 ).strip()
 
+# GitHub OAuth Configuration
+GITHUB_CLIENT_ID = os.environ.get('GITHUB_CLIENT_ID', '').strip()
+GITHUB_CLIENT_SECRET = os.environ.get('GITHUB_CLIENT_SECRET', '').strip()
+GITHUB_CALLBACK_URL = os.environ.get(
+    'GITHUB_CALLBACK_URL',
+    'http://localhost:5173/auth/callback'
+).strip()
+
+

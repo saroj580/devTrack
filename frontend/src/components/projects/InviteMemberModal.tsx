@@ -21,14 +21,19 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
   onClose,
   onMemberInvited,
 }) => {
-  const [projectId, setProjectId] = useState<number>(() => {
-    return selectedProjectId || (projects[0]?.id ?? 0)
-  })
+  // User manual selection override (null means use prop or default to first project)
+  const [selectedId, setSelectedId] = useState<number | null>(null)
   const [usernameOrEmail, setUsernameOrEmail] = useState('')
   const [role, setRole] = useState<'MEMBER' | 'ADMIN'>('MEMBER')
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Derive active project ID cleanly without useEffect
+  const effectiveProjectId =
+    (selectedId !== null && projects.some((p) => p.id === selectedId))
+      ? selectedId
+      : (selectedProjectId || (projects[0]?.id ?? 0))
 
   if (!isOpen) return null
 
@@ -45,8 +50,8 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
     setError(null)
     setSuccess(null)
 
-    if (!projectId) {
-      setError('Please select a project.')
+    if (!effectiveProjectId) {
+      setError('Please select a project. If you have not created one, create a project first.')
       return
     }
 
@@ -58,7 +63,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
 
     setIsSubmitting(true)
     try {
-      const member = await projectsApi.inviteMember(projectId, {
+      const member = await projectsApi.inviteMember(effectiveProjectId, {
         username_or_email: trimmed,
         role,
       })
@@ -124,8 +129,8 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
           <div className="space-y-1.5">
             <label className="block text-sm font-medium text-slate-700">Project</label>
             <select
-              value={projectId}
-              onChange={(e) => setProjectId(Number(e.target.value))}
+              value={effectiveProjectId}
+              onChange={(e) => setSelectedId(Number(e.target.value))}
               disabled={isSubmitting}
               className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >

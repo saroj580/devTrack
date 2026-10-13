@@ -6,7 +6,13 @@ import {
   USER_KEY,
   clearAuthStorage,
 } from '@/api/client'
-import type { LoginCredentials, RegisterData, User } from '@/api/types'
+import type {
+  GoogleAuthPayload,
+  GoogleAuthResponse,
+  LoginCredentials,
+  RegisterData,
+  User,
+} from '@/api/types'
 import { AuthContext } from './auth-context-def'
 
 function decodeTokenUserId(token: string): number | null {
@@ -91,6 +97,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(data.user)
   }
 
+  const loginWithGoogle = async (payload: GoogleAuthPayload): Promise<GoogleAuthResponse> => {
+    const data = await authApi.googleAuth(payload)
+    localStorage.setItem(ACCESS_TOKEN_KEY, data.access)
+    localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh)
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user))
+
+    setToken(data.access)
+    setRefreshToken(data.refresh)
+    setUser(data.user)
+    return data
+  }
+
   const logout = (): void => {
     clearAuthStorage()
     setUser(null)
@@ -108,6 +126,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         login,
         register,
+        loginWithGoogle,
         logout,
       }}
     >

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { Code2, LogIn, LogOut, User } from 'lucide-react'
+import { LogIn, LogOut, User } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useAuth } from '@/hooks/useAuth'
 
@@ -17,7 +17,11 @@ export function Navbar() {
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6 sm:px-8">
         {/* Brand Logo */}
         <Link to="/" className="flex items-center gap-2.5 group">
-          <Code2 className="h-6 w-6 text-blue-600 transition-transform group-hover:scale-105" />
+          <img
+            src="/logo.png"
+            alt="DevTrack Logo"
+            className="h-8 w-8 object-contain rounded-lg shadow-xs transition-transform group-hover:scale-105"
+          />
           <span className="text-xl font-bold tracking-tight text-slate-900">
             DevTrack
           </span>

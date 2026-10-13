@@ -1,6 +1,8 @@
 import { apiClient } from './client'
 import type {
   AuthTokens,
+  GoogleAuthPayload,
+  GoogleAuthResponse,
   LoginCredentials,
   RegisterData,
   RegisterResponse,
@@ -22,6 +24,16 @@ export const authApi = {
     const response = await apiClient.post<TokenRefreshResponse>('/api/token/refresh/', {
       refresh,
     })
+    return response.data
+  },
+
+  async googleAuth(payload: GoogleAuthPayload): Promise<GoogleAuthResponse> {
+    const response = await apiClient.post<GoogleAuthResponse>('/api/auth/google/', payload)
+    return response.data
+  },
+
+  async getGoogleAuthUrl(): Promise<{ url: string; client_id: string; redirect_uri?: string }> {
+    const response = await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>('/api/auth/google/url/')
     return response.data
   },
 }

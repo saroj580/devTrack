@@ -145,4 +145,39 @@ describe('Auth Client & Utilities', () => {
     })
     expect(result.access).toBe('new_acc_789')
   })
+
+  it('calls googleAuth endpoint with credential payload', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: {
+        user: { id: 2, username: 'googleuser', email: 'guser@example.com' },
+        access: 'google_access_token',
+        refresh: 'google_refresh_token',
+        is_new_user: true,
+        message: 'Google authentication successful.',
+      },
+    })
+
+    const result = await authApi.googleAuth({ credential: 'mock-google-credential' })
+
+    expect(postSpy).toHaveBeenCalledWith('/api/auth/google/', {
+      credential: 'mock-google-credential',
+    })
+    expect(result.user.username).toBe('googleuser')
+    expect(result.access).toBe('google_access_token')
+    expect(result.is_new_user).toBe(true)
+  })
+
+  it('calls getGoogleAuthUrl endpoint', async () => {
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
+      data: {
+        url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=123',
+        client_id: '123',
+      },
+    })
+
+    const result = await authApi.getGoogleAuthUrl()
+
+    expect(getSpy).toHaveBeenCalledWith('/api/auth/google/url/')
+    expect(result.client_id).toBe('123')
+  })
 })

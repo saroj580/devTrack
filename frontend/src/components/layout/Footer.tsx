@@ -1,4 +1,3 @@
-import { Code2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 export function Footer() {
@@ -9,7 +8,11 @@ export function Footer() {
           {/* Brand Info */}
           <div className="md:col-span-1 space-y-4">
             <div className="flex items-center gap-2">
-              <Code2 className="h-6 w-6 text-blue-500" />
+              <img
+                src="/logo.png"
+                alt="DevTrack Logo"
+                className="h-7 w-7 object-contain rounded-md shadow-xs"
+              />
               <span className="text-xl font-bold tracking-tight text-white">
                 DevTrack
               </span>

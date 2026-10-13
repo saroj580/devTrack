@@ -31,6 +31,34 @@ export interface TokenRefreshResponse {
   access: string
 }
 
+export interface GoogleAuthPayload {
+  id_token?: string
+  credential?: string
+  code?: string
+  redirect_uri?: string
+}
+
+export interface GoogleAuthResponse {
+  user: User
+  access: string
+  refresh: string
+  is_new_user: boolean
+  message: string
+}
+
+export interface GitHubAuthPayload {
+  code: string
+  redirect_uri?: string
+}
+
+export interface GitHubAuthResponse {
+  user: User
+  access: string
+  refresh: string
+  is_new_user: boolean
+  message: string
+}
+
 export interface ApiErrorResponse {
   detail?: string
   message?: string

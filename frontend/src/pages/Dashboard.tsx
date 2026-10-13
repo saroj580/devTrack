@@ -6,7 +6,6 @@ import {
   Calendar,
   CheckSquare,
   Clock,
-  Code2,
   Folder,
   FolderPlus,
   LayoutDashboard,
@@ -245,7 +244,11 @@ export function Dashboard() {
           {/* Brand Header */}
           <div className="h-16 flex items-center px-6 border-b border-slate-100 dark:border-slate-800">
             <Link to="/" className="flex items-center gap-2.5">
-              <Code2 className="h-6 w-6 text-blue-600 dark:text-blue-500" />
+              <img
+                src="/logo.png"
+                alt="DevTrack Logo"
+                className="h-8 w-8 object-contain rounded-lg shadow-xs"
+              />
               <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                 DevTrack
               </span>

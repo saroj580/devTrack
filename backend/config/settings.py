@@ -172,3 +172,20 @@ SIMPLE_JWT = {
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
+# Google OAuth Configuration
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
+GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()
+GOOGLE_CALLBACK_URL = os.environ.get(
+    'GOOGLE_CALLBACK_URL',
+    'http://localhost:5173/auth/callback'
+).strip()
+
+# GitHub OAuth Configuration
+GITHUB_CLIENT_ID = os.environ.get('GITHUB_CLIENT_ID', '').strip()
+GITHUB_CLIENT_SECRET = os.environ.get('GITHUB_CLIENT_SECRET', '').strip()
+GITHUB_CALLBACK_URL = os.environ.get(
+    'GITHUB_CALLBACK_URL',
+    'http://localhost:5173/auth/callback'
+).strip()
+
+

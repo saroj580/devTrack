@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertCircle, Code2, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
+import { GitHubLoginButton } from '@/components/auth/GitHubLoginButton'
+import { GoogleLoginButton } from '@/components/auth/GoogleLoginButton'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -58,11 +60,13 @@ export default function Login() {
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <Link
           to="/"
-          className="inline-flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900 hover:opacity-90 transition-opacity"
+          className="inline-flex items-center gap-2.5 text-2xl font-bold tracking-tight text-slate-900 hover:opacity-90 transition-opacity"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm shadow-blue-500/20">
-            <Code2 className="h-6 w-6" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="DevTrack Logo"
+            className="h-11 w-11 object-contain rounded-xl shadow-xs"
+          />
           <span>DevTrack</span>
         </Link>
         <h2 className="mt-6 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
@@ -151,6 +155,22 @@ export default function Login() {
                 )}
               </Button>
             </form>
+
+            {/* Divider */}
+            <div className="relative my-6">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-200" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-white px-2 text-slate-500 font-medium">Or continue with</span>
+              </div>
+            </div>
+
+            {/* OAuth Providers */}
+            <div className="space-y-3">
+              <GoogleLoginButton text="continue_with" />
+              <GitHubLoginButton text="continue_with" />
+            </div>
 
             <div className="mt-6 border-t border-slate-100 pt-6 text-center text-sm text-slate-600">
               Don&apos;t have an account?{' '}

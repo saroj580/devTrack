@@ -11,7 +11,13 @@ from rest_framework_simplejwt.views import (
 )
 
 from projects.views import CommentViewSet, TaskViewSet
-from users.views import RegisterView
+from users.views import (
+    GitHubAuthUrlView,
+    GitHubAuthView,
+    GoogleAuthUrlView,
+    GoogleAuthView,
+    RegisterView,
+)
 
 task_router = DefaultRouter()
 task_router.register(r'', TaskViewSet, basename='task')
@@ -26,6 +32,14 @@ urlpatterns = [
     path('api/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('api/register/', RegisterView.as_view(), name='auth_register'),
+
+    # Google OAuth Endpoints
+    path('api/auth/google/', GoogleAuthView.as_view(), name='google_auth'),
+    path('api/auth/google/url/', GoogleAuthUrlView.as_view(), name='google_auth_url'),
+
+    # GitHub OAuth Endpoints
+    path('api/auth/github/', GitHubAuthView.as_view(), name='github_auth'),
+    path('api/auth/github/url/', GitHubAuthUrlView.as_view(), name='github_auth_url'),
 
     # Projects & Nested Router Endpoints
     path('api/projects/', include('projects.urls')),

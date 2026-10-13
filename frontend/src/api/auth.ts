@@ -1,6 +1,10 @@
 import { apiClient } from './client'
 import type {
   AuthTokens,
+  GitHubAuthPayload,
+  GitHubAuthResponse,
+  GoogleAuthPayload,
+  GoogleAuthResponse,
   LoginCredentials,
   RegisterData,
   RegisterResponse,
@@ -24,4 +28,25 @@ export const authApi = {
     })
     return response.data
   },
+
+  async googleAuth(payload: GoogleAuthPayload): Promise<GoogleAuthResponse> {
+    const response = await apiClient.post<GoogleAuthResponse>('/api/auth/google/', payload)
+    return response.data
+  },
+
+  async getGoogleAuthUrl(): Promise<{ url: string; client_id: string; redirect_uri?: string }> {
+    const response = await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>('/api/auth/google/url/')
+    return response.data
+  },
+
+  async githubAuth(payload: GitHubAuthPayload): Promise<GitHubAuthResponse> {
+    const response = await apiClient.post<GitHubAuthResponse>('/api/auth/github/', payload)
+    return response.data
+  },
+
+  async getGitHubAuthUrl(): Promise<{ url: string; client_id: string; redirect_uri?: string }> {
+    const response = await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>('/api/auth/github/url/')
+    return response.data
+  },
 }
+

@@ -24,7 +24,12 @@ export const GitHubLoginButton: React.FC<GitHubLoginButtonProps> = ({
     try {
       // Check if client-side public client ID is configured
       const clientEnvId = import.meta.env.VITE_GITHUB_CLIENT_ID
-      const redirectUri = `${window.location.origin}/auth/callback`
+      const origin =
+        window.location.hostname === '127.0.0.1'
+          ? `http://localhost:${window.location.port || '5173'}`
+          : window.location.origin
+      const redirectUri =
+        import.meta.env.VITE_GITHUB_CALLBACK_URL || `${origin}/auth/callback`
 
       if (clientEnvId) {
         const authUrl =

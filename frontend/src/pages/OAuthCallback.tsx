@@ -42,7 +42,13 @@ export default function OAuthCallback() {
 
     const exchangeCode = async () => {
       try {
-        const redirectUri = `${window.location.origin}/auth/callback`
+        const origin =
+          window.location.hostname === '127.0.0.1'
+            ? `http://localhost:${window.location.port || '5173'}`
+            : window.location.origin
+        const redirectUri = isGoogle
+          ? `${origin}/auth/callback`
+          : (import.meta.env.VITE_GITHUB_CALLBACK_URL || `${origin}/auth/callback`)
         if (isGoogle) {
           await loginWithGoogle({ code, redirect_uri: redirectUri })
         } else {

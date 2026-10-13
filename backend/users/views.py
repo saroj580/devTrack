@@ -129,12 +129,15 @@ def exchange_github_code(code: str, redirect_uri: str = '') -> dict:
     callback_url = redirect_uri or getattr(settings, 'GITHUB_CALLBACK_URL', '').strip()
 
     token_url = "https://github.com/login/oauth/access_token"
-    token_payload = urllib.parse.urlencode({
+    token_params = {
         'client_id': client_id,
         'client_secret': client_secret,
         'code': code,
-        'redirect_uri': callback_url,
-    }).encode('utf-8')
+    }
+    if callback_url:
+        token_params['redirect_uri'] = callback_url
+
+    token_payload = urllib.parse.urlencode(token_params).encode('utf-8')
 
     token_req = urllib.request.Request(
         token_url,

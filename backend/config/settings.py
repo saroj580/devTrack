@@ -177,7 +177,7 @@ GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
 GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()
 GOOGLE_CALLBACK_URL = os.environ.get(
     'GOOGLE_CALLBACK_URL',
-    'http://localhost:8000/api/auth/google/callback'
+    'http://localhost:5173/auth/callback'
 ).strip()
 
 # GitHub OAuth Configuration

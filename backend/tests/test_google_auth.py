@@ -112,7 +112,7 @@ class TestGoogleOAuth:
             url,
             {
                 'code': 'mock-auth-code',
-                'redirect_uri': 'http://localhost:5000/api/auth/google/callback',
+                'redirect_uri': 'http://localhost:5173/auth/callback',
             },
             format='json',
         )

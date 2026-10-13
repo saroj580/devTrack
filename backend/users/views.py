@@ -337,7 +337,7 @@ class GoogleAuthUrlView(APIView):
 
     def get(self, request, *args, **kwargs):
         client_id = getattr(settings, 'GOOGLE_CLIENT_ID', '').strip()
-        redirect_uri = getattr(settings, 'GOOGLE_CALLBACK_URL', 'http://localhost:8000/api/auth/google/callback').strip()
+        redirect_uri = (request.query_params.get('redirect_uri') or getattr(settings, 'GOOGLE_CALLBACK_URL', 'http://localhost:5173/auth/callback')).strip()
         scope = 'openid email profile'
 
         auth_url = (
@@ -347,6 +347,7 @@ class GoogleAuthUrlView(APIView):
             "response_type=code&"
             f"scope={urllib.parse.quote(scope)}&"
             "access_type=offline&"
+            "state=google&"
             "prompt=select_account"
         )
         return Response({

@@ -137,10 +137,13 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
         })
 
         const timer = setTimeout(() => {
-          if (googleBtnRef.current && googleBtnRef.current.children.length > 0) {
+          const iframe = googleBtnRef.current?.querySelector('iframe')
+          if (iframe && iframe.offsetHeight > 20) {
             setIframeMounted(true)
+          } else {
+            setIframeMounted(false)
           }
-        }, 350)
+        }, 500)
         return () => clearTimeout(timer)
       }
     } catch {

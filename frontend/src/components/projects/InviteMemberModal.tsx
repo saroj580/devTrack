@@ -68,7 +68,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         role,
       })
       setSuccess(`Successfully added ${member.user.username} as ${role.toLowerCase()}!`)
-      onMemberInvited(projectId, member)
+      onMemberInvited(effectiveProjectId, member)
       setUsernameOrEmail('')
       setTimeout(() => {
         handleClose()

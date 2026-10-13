@@ -25,7 +25,7 @@ import {
 import { extractErrorMessage } from '@/api/client'
 import { projectsApi } from '@/api/projects'
 import { tasksApi } from '@/api/tasks'
-import type { NotificationItem, Project, ProjectMember, Task } from '@/api/types'
+import type { NotificationItem, Project, Task } from '@/api/types'
 import { CreateProjectModal } from '@/components/projects/CreateProjectModal'
 import { InviteMemberModal } from '@/components/projects/InviteMemberModal'
 import { CreateTaskModal } from '@/components/tasks/CreateTaskModal'
@@ -232,23 +232,12 @@ export function Dashboard() {
     setTasks((prev) => [newTask, ...prev])
   }
 
-  const handleMemberInvited = (projectId: number, member: ProjectMember) => {
+  const handleMemberInvited = (projectId: number) => {
     setProjects((prev) =>
       prev.map((p) =>
         p.id === projectId ? { ...p, members_count: p.members_count + 1 } : p
       )
     )
-    setNotifications((prev) => [
-      {
-        id: `invite-${Date.now()}`,
-        title: 'Team Member Added',
-        message: `${member.user.username} was added to the project.`,
-        time: 'Just now',
-        read: false,
-        type: 'member',
-      },
-      ...prev,
-    ])
   }
 
   const handleDeleteProject = async (projectId: number, projectName: string) => {

@@ -9,15 +9,20 @@ import { useAuth } from '@/hooks/useAuth'
 export default function OAuthCallback() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { loginWithGitHub } = useAuth()
+  const { loginWithGoogle, loginWithGitHub } = useAuth()
 
   const code = searchParams.get('code')
   const error = searchParams.get('error')
   const errorDescription = searchParams.get('error_description')
+  const scope = searchParams.get('scope') || ''
+  const state = searchParams.get('state') || ''
+  const isGoogle = scope.includes('google') || scope.includes('openid') || state.includes('google')
+
+  const providerName = isGoogle ? 'Google' : 'GitHub'
 
   const initialError = error
     ? errorDescription || (error === 'access_denied'
-        ? 'GitHub authorization was denied or cancelled.'
+        ? `${providerName} authorization was denied or cancelled.`
         : `Authentication failed: ${error}`)
     : !code
     ? 'No authorization code provided in callback.'
@@ -38,7 +43,11 @@ export default function OAuthCallback() {
     const exchangeCode = async () => {
       try {
         const redirectUri = `${window.location.origin}/auth/callback`
-        await loginWithGitHub({ code, redirect_uri: redirectUri })
+        if (isGoogle) {
+          await loginWithGoogle({ code, redirect_uri: redirectUri })
+        } else {
+          await loginWithGitHub({ code, redirect_uri: redirectUri })
+        }
         if (isMounted) {
           setStatus('success')
           setTimeout(() => {
@@ -58,7 +67,7 @@ export default function OAuthCallback() {
     return () => {
       isMounted = false
     }
-  }, [code, initialError, loginWithGitHub, navigate])
+  }, [code, initialError, isGoogle, loginWithGitHub, loginWithGoogle, navigate])
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 px-4">
@@ -76,7 +85,7 @@ export default function OAuthCallback() {
             <div className="space-y-3">
               <Loader2 className="h-8 w-8 animate-spin text-blue-600 mx-auto" />
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                Authenticating with GitHub...
+                Authenticating with {providerName}...
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">
                 Establishing your secure DevTrack session. Please wait.

@@ -51,6 +51,7 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
 
   const [isLoading, setIsLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [iframeMounted, setIframeMounted] = useState(false)
   const [gsiReady, setGsiReady] = useState(() => {
     return Boolean(typeof window !== 'undefined' && window.google?.accounts?.id)
   })
@@ -134,28 +135,38 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
           shape: 'rectangular',
           width: 380,
         })
+
+        const timer = setTimeout(() => {
+          if (googleBtnRef.current && googleBtnRef.current.children.length > 0) {
+            setIframeMounted(true)
+          }
+        }, 350)
+        return () => clearTimeout(timer)
       }
     } catch {
       // Fallback custom button will remain visible if renderButton is prevented
     }
   }, [gsiReady, clientId, text, handleCredentialResponse])
 
-  // Custom trigger if prompt or popup is clicked
+  // Custom trigger for standard Google OAuth redirect flow
   const handleCustomClick = () => {
-    if (window.google?.accounts?.id) {
-      window.google.accounts.id.prompt()
-    } else {
-      // Fallback: Redirect to Google consent screen
-      const redirectUri = window.location.origin
-      const authUrl =
-        'https://accounts.google.com/o/oauth2/v2/auth?' +
-        `client_id=${encodeURIComponent(clientId)}&` +
-        `redirect_uri=${encodeURIComponent(redirectUri)}&` +
-        'response_type=token%20id_token&' +
-        'scope=openid%20email%20profile&' +
-        'prompt=select_account'
-      window.location.href = authUrl
-    }
+    setIsLoading(true)
+    const redirectUri = `${window.location.origin}/auth/callback`
+    const authUrl =
+      'https://accounts.google.com/o/oauth2/v2/auth?' +
+      `client_id=${encodeURIComponent(clientId)}&` +
+      `redirect_uri=${encodeURIComponent(redirectUri)}&` +
+      'response_type=code&' +
+      'scope=openid%20email%20profile&' +
+      'state=google&' +
+      'prompt=select_account'
+    window.location.href = authUrl
+  }
+
+  const getLabel = () => {
+    if (text === 'signup_with') return 'Sign up with Google'
+    if (text === 'signin_with') return 'Sign in with Google'
+    return 'Continue with Google'
   }
 
   return (
@@ -167,19 +178,19 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
         </div>
       )}
 
-      {/* Render Google-rendered button if GSI initialized */}
+      {/* Render Google-rendered button if GSI initialized and successfully mounted */}
       <div
         ref={googleBtnRef}
-        className="w-full flex justify-center [&>div]:w-full [&>div]:max-w-full"
+        className={iframeMounted ? 'w-full flex justify-center [&>div]:w-full [&>div]:max-w-full' : 'hidden'}
       />
 
-      {/* Fallback Custom Google Button (shows if GSI iframe not loaded yet or loading) */}
-      {!gsiReady && (
+      {/* Fallback Custom Google Button (shows if GSI iframe not mounted or origin is rejected) */}
+      {!iframeMounted && (
         <button
           type="button"
           onClick={handleCustomClick}
           disabled={isLoading}
-          className="w-full flex items-center justify-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg shadow-2xs hover:bg-slate-50 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 transition-all disabled:opacity-60 cursor-pointer"
+          className="w-full flex items-center justify-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-700/80 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 transition-all disabled:opacity-60 cursor-pointer"
         >
           {isLoading ? (
             <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
@@ -203,7 +214,7 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
               />
             </svg>
           )}
-          <span>{text === 'signup_with' ? 'Sign up with Google' : 'Continue with Google'}</span>
+          <span>{getLabel()}</span>
         </button>
       )}
     </div>

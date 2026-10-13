@@ -40,3 +40,22 @@ class RegisterSerializer(serializers.ModelSerializer):
             password=validated_data['password'],
         )
         return user
+
+
+class GoogleAuthSerializer(serializers.Serializer):
+    """Serializer for verifying Google OAuth authentication payload."""
+
+    id_token = serializers.CharField(required=False, allow_blank=True)
+    credential = serializers.CharField(required=False, allow_blank=True)
+    code = serializers.CharField(required=False, allow_blank=True)
+    redirect_uri = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        id_token = attrs.get('id_token') or attrs.get('credential')
+        code = attrs.get('code')
+        if not id_token and not code:
+            raise serializers.ValidationError(
+                'Either id_token/credential or authorization code must be provided.'
+            )
+        return attrs
+

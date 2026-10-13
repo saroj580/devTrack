@@ -1,9 +1,115 @@
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .serializers import RegisterSerializer, UserSerializer
+from .serializers import GoogleAuthSerializer, RegisterSerializer, UserSerializer
+
+User = get_user_model()
+
+
+def verify_google_id_token(id_token: str) -> dict:
+    """
+    Verifies a Google ID token against Google's tokeninfo endpoint.
+    Returns token payload dictionary or raises ValueError.
+    """
+    url = f"https://oauth2.googleapis.com/tokeninfo?id_token={urllib.parse.quote(id_token)}"
+    req = urllib.request.Request(url, headers={'User-Agent': 'DevTrack-Backend'})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            if response.status != 200:
+                raise ValueError("Invalid Google authentication token.")
+            return json.loads(response.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        error_content = e.read().decode('utf-8', errors='ignore')
+        raise ValueError(f"Google token verification failed: {error_content}")
+    except Exception as e:
+        raise ValueError(f"Error contacting Google authentication service: {str(e)}")
+
+
+def exchange_google_code(code: str, redirect_uri: str = '') -> dict:
+    """
+    Exchanges an OAuth2 authorization code with Google token endpoint.
+    """
+    token_url = "https://oauth2.googleapis.com/token"
+    callback_url = redirect_uri or getattr(settings, 'GOOGLE_CALLBACK_URL', '')
+    payload = urllib.parse.urlencode({
+        'code': code,
+        'client_id': getattr(settings, 'GOOGLE_CLIENT_ID', ''),
+        'client_secret': getattr(settings, 'GOOGLE_CLIENT_SECRET', ''),
+        'redirect_uri': callback_url,
+        'grant_type': 'authorization_code',
+    }).encode('utf-8')
+
+    req = urllib.request.Request(
+        token_url,
+        data=payload,
+        headers={
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': 'DevTrack-Backend',
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            data = json.loads(response.read().decode('utf-8'))
+            id_token = data.get('id_token')
+            if not id_token:
+                raise ValueError("Google did not return an id_token in exchange response.")
+            return verify_google_id_token(id_token)
+    except urllib.error.HTTPError as e:
+        error_content = e.read().decode('utf-8', errors='ignore')
+        raise ValueError(f"Google authorization code exchange failed: {error_content}")
+    except Exception as e:
+        raise ValueError(f"Error contacting Google token endpoint: {str(e)}")
+
+
+def get_or_create_google_user(payload: dict):
+    """
+    Finds or creates a DevTrack user linked to the verified Google email.
+    """
+    email = payload.get('email', '').strip().lower()
+    if not email:
+        raise ValueError("Google profile did not provide an email address.")
+
+    user = User.objects.filter(email__iexact=email).first()
+    if user:
+        return user, False
+
+    # Derive unique username from email
+    base_username = email.split('@')[0].strip()
+    sanitized_username = re.sub(r'[^a-zA-Z0-9_]', '_', base_username) or 'google_user'
+
+    username = sanitized_username
+    suffix = 1
+    while User.objects.filter(username__iexact=username).exists():
+        username = f"{sanitized_username}_{suffix}"
+        suffix += 1
+
+    user = User.objects.create_user(
+        username=username,
+        email=email,
+        password=None,
+    )
+    user.set_unusable_password()
+
+    name = payload.get('name', '')
+    if name:
+        name_parts = name.split(None, 1)
+        user.first_name = name_parts[0][:30]
+        if len(name_parts) > 1:
+            user.last_name = name_parts[1][:30]
+    user.save()
+
+    return user, True
 
 
 class RegisterView(generics.CreateAPIView):
@@ -28,3 +134,83 @@ class RegisterView(generics.CreateAPIView):
             'message': 'User registered successfully.',
         }
         return Response(response_data, status=status.HTTP_201_CREATED)
+
+
+class GoogleAuthView(APIView):
+    """
+    API endpoint for Google OAuth authentication.
+    Accepts id_token or authorization code, verifies with Google, and returns JWT tokens.
+    """
+
+    permission_classes = (AllowAny,)
+    serializer_class = GoogleAuthSerializer
+
+    def post(self, request, *args, **kwargs):
+        serializer = GoogleAuthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        id_token = serializer.validated_data.get('id_token') or serializer.validated_data.get('credential')
+        code = serializer.validated_data.get('code')
+        redirect_uri = serializer.validated_data.get('redirect_uri')
+
+        try:
+            if id_token:
+                google_payload = verify_google_id_token(id_token)
+            else:
+                google_payload = exchange_google_code(code, redirect_uri)
+
+            # Check client ID if present in token aud and configured in settings
+            configured_client_id = getattr(settings, 'GOOGLE_CLIENT_ID', '').strip()
+            aud = google_payload.get('aud', '')
+            if configured_client_id and aud and aud != configured_client_id:
+                return Response(
+                    {'detail': 'Google token aud mismatch. Invalid client application.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            user, created = get_or_create_google_user(google_payload)
+            refresh = RefreshToken.for_user(user)
+
+            return Response({
+                'user': UserSerializer(user).data,
+                'access': str(refresh.access_token),
+                'refresh': str(refresh),
+                'is_new_user': created,
+                'message': 'Google authentication successful.',
+            }, status=status.HTTP_200_OK)
+
+        except ValueError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return Response(
+                {'detail': f'An unexpected error occurred during Google authentication: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class GoogleAuthUrlView(APIView):
+    """
+    Returns the Google OAuth 2.0 authorization URL for redirect-based login.
+    """
+
+    permission_classes = (AllowAny,)
+
+    def get(self, request, *args, **kwargs):
+        client_id = getattr(settings, 'GOOGLE_CLIENT_ID', '').strip()
+        redirect_uri = getattr(settings, 'GOOGLE_CALLBACK_URL', 'http://localhost:5000/api/auth/google/callback').strip()
+        scope = 'openid email profile'
+
+        auth_url = (
+            "https://accounts.google.com/o/oauth2/v2/auth?"
+            f"client_id={urllib.parse.quote(client_id)}&"
+            f"redirect_uri={urllib.parse.quote(redirect_uri)}&"
+            "response_type=code&"
+            f"scope={urllib.parse.quote(scope)}&"
+            "access_type=offline&"
+            "prompt=select_account"
+        )
+        return Response({
+            'url': auth_url,
+            'client_id': client_id,
+            'redirect_uri': redirect_uri,
+        }, status=status.HTTP_200_OK)

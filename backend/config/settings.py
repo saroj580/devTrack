@@ -172,3 +172,11 @@ SIMPLE_JWT = {
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
+# Google OAuth Configuration
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
+GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()
+GOOGLE_CALLBACK_URL = os.environ.get(
+    'GOOGLE_CALLBACK_URL',
+    'http://localhost:8000/api/auth/google/callback'
+).strip()
+

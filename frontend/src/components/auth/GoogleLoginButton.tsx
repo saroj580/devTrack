@@ -154,7 +154,12 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
   // Custom trigger for standard Google OAuth redirect flow
   const handleCustomClick = () => {
     setIsLoading(true)
-    const redirectUri = `${window.location.origin}/auth/callback`
+    const origin =
+      window.location.hostname === '127.0.0.1'
+        ? `http://localhost:${window.location.port || '5173'}`
+        : window.location.origin
+    const redirectUri =
+      import.meta.env.VITE_GOOGLE_CALLBACK_URL || `${origin}/auth/callback`
     const authUrl =
       'https://accounts.google.com/o/oauth2/v2/auth?' +
       `client_id=${encodeURIComponent(clientId)}&` +

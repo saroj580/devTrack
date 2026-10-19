@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from projects.models import Comment, Project, Task
+from projects.models import Comment, Project, Task, generate_project_prefix
 
 User = get_user_model()
 
@@ -148,3 +148,27 @@ class CoreModelsTests(TestCase):
 
         task.delete()
         self.assertFalse(Comment.objects.filter(id=comment.id).exists())
+
+    def test_project_prefix_and_task_key_branch_generation(self):
+        """Verify project prefix deduction, task_key, and branch_name calculations."""
+        # Test helper directly
+        self.assertEqual(generate_project_prefix('DevTrack'), 'DT')
+        self.assertEqual(generate_project_prefix('Mobile Application Suite'), 'MAS')
+        self.assertEqual(generate_project_prefix('backend'), 'BAC')
+        self.assertEqual(generate_project_prefix(''), 'DT')
+
+        # Test model properties
+        project = Project.objects.create(name='DevTrack Core', owner=self.owner)
+        task = Task.objects.create(
+            title='Implement Google & GitHub OAuth 2.0 Auth',
+            project=project,
+            creator=self.owner,
+        )
+        self.assertEqual(task.task_key, f'DTC-{task.id}')
+        self.assertTrue(task.branch_name.startswith(f'feature/{task.task_key}-'))
+        self.assertIn('implement-google-github-oauth', task.branch_name)
+
+        # Unsaved task without ID
+        unsaved = Task(title='New Task')
+        self.assertEqual(unsaved.task_key, '')
+        self.assertEqual(unsaved.branch_name, '')

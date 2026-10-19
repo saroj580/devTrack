@@ -98,6 +98,8 @@ class TaskSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
     creator = ProjectMemberUserSerializer(read_only=True)
+    task_key = serializers.ReadOnlyField()
+    branch_name = serializers.ReadOnlyField()
     status = serializers.ChoiceField(
         choices=Task.STATUS_CHOICES,
         default=Task.STATUS_BACKLOG,
@@ -111,6 +113,8 @@ class TaskSerializer(serializers.ModelSerializer):
         model = Task
         fields = (
             'id',
+            'task_key',
+            'branch_name',
             'title',
             'description',
             'status',
@@ -124,7 +128,14 @@ class TaskSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         )
-        read_only_fields = ('id', 'creator', 'created_at', 'updated_at')
+        read_only_fields = (
+            'id',
+            'task_key',
+            'branch_name',
+            'creator',
+            'created_at',
+            'updated_at',
+        )
 
     def validate_title(self, value: str) -> str:
         trimmed = value.strip()

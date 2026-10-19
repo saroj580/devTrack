@@ -221,3 +221,42 @@ class TasksAPITests(APITestCase):
         response = self.client.delete(f'/api/tasks/{task.id}/')
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Task.objects.filter(id=task.id).exists())
+
+    def test_task_key_and_branch_name_properties(self):
+        """Verify task_key and branch_name properties are generated deterministically."""
+        task = Task.objects.create(
+            title='Setup OAuth 2.0 & Branding',
+            project=self.project,
+            creator=self.owner,
+        )
+        # self.project.name is 'DevTrack Tasks API' -> prefix 'DTA' or initials
+        self.assertTrue(task.task_key.endswith(f'-{task.id}'))
+        self.assertIn(task.task_key, task.branch_name)
+        self.assertTrue(task.branch_name.startswith('feature/'))
+        self.assertIn('setup-oauth-20-branding', task.branch_name)
+
+    def test_task_key_serialization_in_api(self):
+        """Verify task_key and branch_name are exposed in Task API responses."""
+        self.authenticate(self.owner_token)
+        create_res = self.client.post(
+            '/api/tasks/',
+            {
+                'title': 'Implement Feature Twelve',
+                'description': 'Task keys and branch copy',
+                'project_id': self.project.id,
+            },
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+        self.assertIn('task_key', create_res.data)
+        self.assertIn('branch_name', create_res.data)
+        self.assertEqual(create_res.data['task_key'], f"DTA-{create_res.data['id']}")
+        self.assertEqual(
+            create_res.data['branch_name'],
+            f"feature/{create_res.data['task_key']}-implement-feature-twelve",
+        )
+
+        # GET detail
+        detail_res = self.client.get(f"/api/tasks/{create_res.data['id']}/")
+        self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_res.data['task_key'], create_res.data['task_key'])
+        self.assertEqual(detail_res.data['branch_name'], create_res.data['branch_name'])

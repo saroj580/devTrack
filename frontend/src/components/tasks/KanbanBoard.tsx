@@ -174,13 +174,20 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     >
                       {/* Top Badges */}
                       <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate max-w-[150px]">
-                          <Folder className="h-3 w-3 shrink-0 text-slate-400" />
-                          <span className="truncate">{task.project.name}</span>
-                        </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {task.task_key && (
+                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 shrink-0">
+                              {task.task_key}
+                            </span>
+                          )}
+                          <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate max-w-[130px]">
+                            <Folder className="h-3 w-3 shrink-0 text-slate-400" />
+                            <span className="truncate">{task.project.name}</span>
+                          </span>
+                        </div>
 
                         <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
                             task.priority === 'HIGH'
                               ? 'text-red-700 bg-red-50 dark:bg-red-950/50 dark:text-red-300'
                               : task.priority === 'MEDIUM'

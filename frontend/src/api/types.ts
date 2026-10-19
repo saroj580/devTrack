@@ -103,6 +103,8 @@ export interface ProjectMember {
 
 export interface Task {
   id: number
+  task_key?: string
+  branch_name?: string
   title: string
   description: string
   status: 'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'

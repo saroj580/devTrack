@@ -2,8 +2,11 @@ import React, { useEffect, useState } from 'react'
 import {
   AlertCircle,
   Calendar,
+  Check,
   Clock,
+  Copy,
   Folder,
+  GitBranch,
   Loader2,
   MessageSquare,
   Send,
@@ -17,6 +20,11 @@ import { tasksApi } from '@/api/tasks'
 import type { Comment, Task } from '@/api/types'
 import { Button } from '@/components/ui/Button'
 import { useAuth } from '@/hooks/useAuth'
+import {
+  copyToClipboard,
+  generateBranchName,
+  generateCheckoutCommand,
+} from '@/utils/branch'
 
 interface TaskDetailModalProps {
   isOpen: boolean
@@ -61,6 +69,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
   const [isDeletingTask, setIsDeletingTask] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [copiedBranch, setCopiedBranch] = useState(false)
 
   const activeStatus = selectedStatus ?? task?.status ?? 'BACKLOG'
   const activePriority = selectedPriority ?? task?.priority ?? 'MEDIUM'
@@ -93,6 +102,20 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   }, [isOpen, task])
 
   if (!isOpen || !task) return null
+
+  const taskKey = task.task_key || `DT-${task.id}`
+  const branchName =
+    task.branch_name || generateBranchName(taskKey, task.title)
+  const checkoutCmd = generateCheckoutCommand(branchName)
+
+  const handleCopyBranch = async () => {
+    if (!checkoutCmd) return
+    const success = await copyToClipboard(checkoutCmd)
+    if (success) {
+      setCopiedBranch(true)
+      setTimeout(() => setCopiedBranch(false), 2500)
+    }
+  }
 
   const handleStatusChange = async (newStatus: Task['status']) => {
     setSelectedStatus(newStatus)
@@ -201,8 +224,11 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       <div className="relative w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-100 dark:border-slate-800 transition-all my-8 max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-start justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="space-y-1">
+          <div className="space-y-1.5 flex-1 pr-3">
             <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900 shadow-2xs">
+                {taskKey}
+              </span>
               <span className="flex items-center gap-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <Folder className="h-3.5 w-3.5" />
                 {task.project.name}
@@ -238,6 +264,39 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-1">
               {task.title}
             </h3>
+
+            {/* Git Branch Action Bar */}
+            <div className="flex items-center gap-2 mt-2 px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 text-xs">
+              <GitBranch className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span
+                className="text-slate-600 dark:text-slate-300 font-mono text-[11px] truncate flex-1 select-all"
+                title={`Git Branch: ${branchName}`}
+              >
+                {branchName}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyBranch}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium text-xs transition-all cursor-pointer shadow-2xs shrink-0 ${
+                  copiedBranch
+                    ? 'bg-emerald-600 text-white dark:bg-emerald-600 dark:text-white ring-2 ring-emerald-500/30'
+                    : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 border border-slate-200 dark:border-slate-600'
+                }`}
+                title={`Copy command: ${checkoutCmd}`}
+              >
+                {copiedBranch ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-white" />
+                    <span>Copied command!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy Branch</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">

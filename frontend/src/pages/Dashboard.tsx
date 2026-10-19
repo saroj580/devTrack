@@ -1105,6 +1105,7 @@ export function Dashboard() {
       <CreateTaskModal
         isOpen={isCreateTaskOpen}
         projects={projects}
+        selectedProjectId={typeof selectedProjectFilter === 'number' ? selectedProjectFilter : undefined}
         onClose={() => setIsCreateTaskOpen(false)}
         onTaskCreated={handleTaskCreated}
       />

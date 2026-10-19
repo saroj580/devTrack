@@ -2,6 +2,7 @@ import re
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from django.utils.text import slugify
 
 
@@ -196,6 +197,30 @@ class Task(models.Model):
         key = self.task_key
         slug = slugify(self.title)[:40].strip('-')
         return f'feature/{key}-{slug}' if slug else f'feature/{key}'
+
+    @property
+    def is_overdue(self) -> bool:
+        """
+        True if the task is past its due date and not marked as DONE.
+        """
+        if not self.due_date or self.status == self.STATUS_DONE:
+            return False
+        return timezone.now() > self.due_date
+
+    @property
+    def urgency_status(self) -> str | None:
+        """
+        Returns urgency classification: 'OVERDUE', 'DUE_TODAY', 'UPCOMING', or None.
+        """
+        if not self.due_date or self.status == self.STATUS_DONE:
+            return None
+        today = timezone.now().date()
+        due_day = self.due_date.date()
+        if due_day < today:
+            return 'OVERDUE'
+        if due_day == today:
+            return 'DUE_TODAY'
+        return 'UPCOMING'
 
     def __str__(self) -> str:
         return f'[{self.task_key or "NEW"}] {self.title} [{self.status}] ({self.project.name})'

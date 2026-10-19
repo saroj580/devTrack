@@ -7,6 +7,7 @@ import {
   User,
 } from 'lucide-react'
 import type { Task } from '@/api/types'
+import { getTaskUrgency } from '@/utils/date'
 
 interface KanbanBoardProps {
   tasks: Task[]
@@ -230,12 +231,21 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2">
-                          {task.due_date && (
-                            <span className="flex items-center gap-1 text-slate-400" title="Due Date">
-                              <Calendar className="h-3 w-3" />
-                              {new Date(task.due_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                            </span>
-                          )}
+                          {task.due_date &&
+                            (() => {
+                              const urgency = getTaskUrgency(task.due_date, task.status)
+                              if (!urgency) return null
+                              return (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${urgency.badgeClass}`}
+                                  title={`Due: ${new Date(task.due_date).toLocaleDateString()}`}
+                                >
+                                  <span className={`h-1.5 w-1.5 rounded-full ${urgency.dotClass}`} />
+                                  <Calendar className="h-3 w-3 shrink-0" />
+                                  <span>{urgency.label}</span>
+                                </span>
+                              )
+                            })()}
                           <GripVertical className="h-3.5 w-3.5 text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity" />
                         </div>
                       </div>

@@ -100,6 +100,9 @@ class TaskSerializer(serializers.ModelSerializer):
     creator = ProjectMemberUserSerializer(read_only=True)
     task_key = serializers.ReadOnlyField()
     branch_name = serializers.ReadOnlyField()
+    is_overdue = serializers.ReadOnlyField()
+    urgency_status = serializers.ReadOnlyField()
+    due_date = serializers.DateTimeField(required=False, allow_null=True)
     status = serializers.ChoiceField(
         choices=Task.STATUS_CHOICES,
         default=Task.STATUS_BACKLOG,
@@ -115,6 +118,8 @@ class TaskSerializer(serializers.ModelSerializer):
             'id',
             'task_key',
             'branch_name',
+            'is_overdue',
+            'urgency_status',
             'title',
             'description',
             'status',
@@ -132,6 +137,8 @@ class TaskSerializer(serializers.ModelSerializer):
             'id',
             'task_key',
             'branch_name',
+            'is_overdue',
+            'urgency_status',
             'creator',
             'created_at',
             'updated_at',

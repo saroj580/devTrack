@@ -105,6 +105,8 @@ export interface Task {
   id: number
   task_key?: string
   branch_name?: string
+  is_overdue?: boolean
+  urgency_status?: 'OVERDUE' | 'DUE_TODAY' | 'UPCOMING' | null
   title: string
   description: string
   status: 'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'

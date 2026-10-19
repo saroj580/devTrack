@@ -70,15 +70,28 @@ describe('branch utilities', () => {
 
     it('calls navigator.clipboard.writeText if available', async () => {
       const writeTextMock = vi.fn().mockResolvedValue(undefined)
-      Object.assign(navigator, {
-        clipboard: {
-          writeText: writeTextMock,
+      const originalNavigator = globalThis.navigator
+      Object.defineProperty(globalThis, 'navigator', {
+        value: {
+          clipboard: {
+            writeText: writeTextMock,
+          },
         },
+        configurable: true,
+        writable: true,
       })
 
-      const result = await copyToClipboard('git checkout -b feature/DT-1')
-      expect(writeTextMock).toHaveBeenCalledWith('git checkout -b feature/DT-1')
-      expect(result).toBe(true)
+      try {
+        const result = await copyToClipboard('git checkout -b feature/DT-1')
+        expect(writeTextMock).toHaveBeenCalledWith('git checkout -b feature/DT-1')
+        expect(result).toBe(true)
+      } finally {
+        Object.defineProperty(globalThis, 'navigator', {
+          value: originalNavigator,
+          configurable: true,
+          writable: true,
+        })
+      }
     })
   })
 })

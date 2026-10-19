@@ -1,5 +1,34 @@
+import re
+
 from django.conf import settings
 from django.db import models
+from django.utils.text import slugify
+
+
+def generate_project_prefix(project_name: str) -> str:
+    """
+    Generate an uppercase project prefix (e.g., 'DevTrack' -> 'DT',
+    'Mobile App' -> 'MA', 'Project' -> 'PRO').
+    """
+    if not project_name:
+        return 'DT'
+
+    # Case 1: CamelCase / multiple caps like DevTrack -> DT
+    caps = [c for c in project_name if c.isupper()]
+    if 2 <= len(caps) <= 5:
+        return ''.join(caps)
+
+    # Case 2: Multi-word names like "Dev Track" or "my-new-project"
+    words = [w for w in re.split(r'[^a-zA-Z0-9]+', project_name) if w]
+    if len(words) >= 2:
+        return ''.join(w[0] for w in words).upper()[:5]
+
+    # Case 3: Single word like "Devtrack" or "backend"
+    if words:
+        clean = re.sub(r'[^a-zA-Z0-9]', '', words[0]).upper()
+        return clean[:3] if len(clean) >= 2 else 'DT'
+
+    return 'DT'
 
 
 class Project(models.Model):
@@ -141,8 +170,35 @@ class Task(models.Model):
     class Meta:
         ordering = ('-created_at',)
 
+    @property
+    def task_key(self) -> str:
+        """
+        Calculated unique human-friendly task identifier (e.g. DT-12, MA-4).
+        """
+        if not self.id:
+            return ''
+        prefix = 'DT'
+        if self.project_id:
+            try:
+                if self.project and self.project.name:
+                    prefix = generate_project_prefix(self.project.name)
+            except (models.ObjectDoesNotExist, AttributeError):
+                prefix = 'DT'
+        return f'{prefix}-{self.id}'
+
+    @property
+    def branch_name(self) -> str:
+        """
+        Standardized Git branch name (e.g. 'feature/DT-12-task-slug').
+        """
+        if not self.id:
+            return ''
+        key = self.task_key
+        slug = slugify(self.title)[:40].strip('-')
+        return f'feature/{key}-{slug}' if slug else f'feature/{key}'
+
     def __str__(self) -> str:
-        return f'{self.title} [{self.status}] ({self.project.name})'
+        return f'[{self.task_key or "NEW"}] {self.title} [{self.status}] ({self.project.name})'
 
 
 class Comment(models.Model):

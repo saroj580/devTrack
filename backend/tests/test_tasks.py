@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -260,3 +263,71 @@ class TasksAPITests(APITestCase):
         self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
         self.assertEqual(detail_res.data['task_key'], create_res.data['task_key'])
         self.assertEqual(detail_res.data['branch_name'], create_res.data['branch_name'])
+
+    def test_task_due_date_creation_and_urgency_status(self):
+        """Verify task creation with due_date and serialized urgency_status."""
+        self.authenticate(self.owner_token)
+
+        # 1. Past due date (OVERDUE)
+        past_date = timezone.now() - timedelta(days=2)
+        res_overdue = self.client.post(
+            '/api/tasks/',
+            {
+                'title': 'Overdue Deployment',
+                'project_id': self.project.id,
+                'due_date': past_date.isoformat(),
+            },
+        )
+        self.assertEqual(res_overdue.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(res_overdue.data['is_overdue'])
+        self.assertEqual(res_overdue.data['urgency_status'], 'OVERDUE')
+
+        # 2. Future due date (UPCOMING)
+        future_date = timezone.now() + timedelta(days=5)
+        res_future = self.client.post(
+            '/api/tasks/',
+            {
+                'title': 'Future Sprint Item',
+                'project_id': self.project.id,
+                'due_date': future_date.isoformat(),
+            },
+        )
+        self.assertEqual(res_future.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(res_future.data['is_overdue'])
+        self.assertEqual(res_future.data['urgency_status'], 'UPCOMING')
+
+        # 3. Done task with past date should not be marked overdue
+        patch_res = self.client.patch(
+            f"/api/tasks/{res_overdue.data['id']}/",
+            {'status': Task.STATUS_DONE},
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        self.assertFalse(patch_res.data['is_overdue'])
+        self.assertIsNone(patch_res.data['urgency_status'])
+
+    def test_filter_tasks_by_is_overdue(self):
+        """Verify filtering tasks endpoint by ?is_overdue=true."""
+        self.authenticate(self.owner_token)
+        past_date = timezone.now() - timedelta(days=3)
+        future_date = timezone.now() + timedelta(days=3)
+
+        overdue_task = Task.objects.create(
+            title='Critical Bug',
+            project=self.project,
+            creator=self.owner,
+            due_date=past_date,
+            status=Task.STATUS_IN_PROGRESS,
+        )
+        future_task = Task.objects.create(
+            title='Next Milestone',
+            project=self.project,
+            creator=self.owner,
+            due_date=future_date,
+            status=Task.STATUS_IN_PROGRESS,
+        )
+
+        res = self.client.get(f'/api/tasks/?project={self.project.id}&is_overdue=true')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        returned_ids = [t['id'] for t in res.data]
+        self.assertIn(overdue_task.id, returned_ids)
+        self.assertNotIn(future_task.id, returned_ids)

@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -161,6 +162,20 @@ class TaskViewSet(viewsets.ModelViewSet):
         priority_param = self.request.query_params.get('priority')
         if priority_param:
             qs = qs.filter(priority=priority_param)
+
+        is_overdue_param = self.request.query_params.get('is_overdue')
+        if is_overdue_param is not None:
+            if is_overdue_param.lower() in ('true', '1'):
+                qs = qs.filter(
+                    due_date__isnull=False,
+                    due_date__lt=timezone.now(),
+                ).exclude(status=Task.STATUS_DONE)
+            elif is_overdue_param.lower() in ('false', '0'):
+                qs = qs.filter(
+                    Q(due_date__isnull=True)
+                    | Q(due_date__gte=timezone.now())
+                    | Q(status=Task.STATUS_DONE)
+                )
 
         return qs
 

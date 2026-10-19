@@ -25,6 +25,7 @@ import {
   generateBranchName,
   generateCheckoutCommand,
 } from '@/utils/branch'
+import { getTaskUrgency, toDateInputValue } from '@/utils/date'
 
 interface TaskDetailModalProps {
   isOpen: boolean
@@ -67,6 +68,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [selectedStatus, setSelectedStatus] = useState<Task['status'] | null>(null)
   const [selectedPriority, setSelectedPriority] = useState<Task['priority'] | null>(null)
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
+  const [isUpdatingDueDate, setIsUpdatingDueDate] = useState(false)
   const [isDeletingTask, setIsDeletingTask] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [copiedBranch, setCopiedBranch] = useState(false)
@@ -143,6 +145,20 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     } catch (err) {
       setSelectedPriority(task.priority)
       setErrorMessage(extractErrorMessage(err))
+    }
+  }
+
+  const handleDueDateChange = async (dateValue: string) => {
+    setIsUpdatingDueDate(true)
+    setErrorMessage(null)
+    const isoValue = dateValue ? new Date(dateValue).toISOString() : null
+    try {
+      const updated = await tasksApi.update(task.id, { due_date: isoValue })
+      onTaskUpdated(updated)
+    } catch (err) {
+      setErrorMessage(extractErrorMessage(err))
+    } finally {
+      setIsUpdatingDueDate(false)
     }
   }
 
@@ -355,10 +371,34 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             </div>
 
             <div>
-              <span className="text-slate-400 block font-medium">Due Date</span>
-              <div className="flex items-center gap-1.5 mt-1 font-semibold text-slate-800 dark:text-slate-200">
-                <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                <span>{task.due_date ? new Date(task.due_date).toLocaleDateString() : 'None'}</span>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400 flex items-center gap-1 font-medium">
+                  <Calendar className="h-3.5 w-3.5" />
+                  Due Date
+                </span>
+                {task.due_date &&
+                  (() => {
+                    const urgency = getTaskUrgency(task.due_date, task.status)
+                    if (!urgency) return null
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${urgency.badgeClass}`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${urgency.dotClass}`} />
+                        <span>{urgency.label}</span>
+                      </span>
+                    )
+                  })()}
+              </div>
+              <div className="mt-1">
+                <input
+                  type="date"
+                  value={toDateInputValue(task.due_date)}
+                  onChange={(e) => handleDueDateChange(e.target.value)}
+                  disabled={isUpdatingDueDate}
+                  className="w-full text-xs font-semibold rounded-md px-2 py-1 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer focus:outline-hidden"
+                  title="Update Task Due Date"
+                />
               </div>
             </div>
 

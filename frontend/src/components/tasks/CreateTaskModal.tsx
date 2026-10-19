@@ -30,6 +30,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   const [status, setStatus] = useState<'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'>('BACKLOG')
   const [priority, setPriority] = useState<'LOW' | 'MEDIUM' | 'HIGH'>('MEDIUM')
   const [assigneeId, setAssigneeId] = useState<number | ''>('')
+  const [dueDate, setDueDate] = useState('')
   const [members, setMembers] = useState<ProjectMember[]>([])
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -60,6 +61,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     setTitle('')
     setDescription('')
     setAssigneeId('')
+    setDueDate('')
     onClose()
   }
 
@@ -87,6 +89,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         status,
         priority,
         assignee_id: assigneeId === '' ? null : Number(assigneeId),
+        due_date: dueDate ? new Date(dueDate).toISOString() : null,
       })
       onTaskCreated(task)
       handleClose()
@@ -178,7 +181,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="block text-sm font-medium text-slate-700">Status</label>
               <select
@@ -223,6 +226,17 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-slate-700">Due Date</label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                disabled={isSubmitting}
+                className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+              />
             </div>
           </div>
 

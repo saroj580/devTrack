@@ -45,10 +45,16 @@ class RegisterSerializer(serializers.ModelSerializer):
         style={'input_type': 'password'},
         min_length=8,
     )
+    invite_token = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        default='',
+    )
 
     class Meta:
         model = User
-        fields = ('id', 'username', 'email', 'password')
+        fields = ('id', 'username', 'email', 'password', 'invite_token')
 
     def validate_email(self, value):
         if User.objects.filter(email__iexact=value).exists():
@@ -56,6 +62,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         return value.lower()
 
     def create(self, validated_data):
+        validated_data.pop('invite_token', '')
         user = User.objects.create_user(
             username=validated_data['username'],
             email=validated_data['email'],

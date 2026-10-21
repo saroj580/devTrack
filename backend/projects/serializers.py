@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from .models import Comment, Project, ProjectMember, Task
+from .models import Comment, Project, ProjectInvitation, ProjectMember, Task
 
 User = get_user_model()
 
@@ -232,4 +232,44 @@ class InviteMemberSerializer(serializers.Serializer):
         choices=ProjectMember.ROLE_CHOICES,
         default=ProjectMember.ROLE_MEMBER,
     )
+
+
+class ProjectInvitationSerializer(serializers.ModelSerializer):
+    """Serializer for listing and managing pending project invitations."""
+
+    inviter = ProjectMemberUserSerializer(read_only=True)
+    is_valid = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = ProjectInvitation
+        fields = (
+            'id',
+            'project',
+            'email',
+            'role',
+            'status',
+            'inviter',
+            'is_valid',
+            'created_at',
+            'expires_at',
+        )
+        read_only_fields = fields
+
+
+class InvitationDetailsSerializer(serializers.Serializer):
+    """Serializer for public validation of an invite token."""
+
+    valid = serializers.BooleanField()
+    email = serializers.EmailField()
+    project_id = serializers.IntegerField()
+    project_name = serializers.CharField()
+    project_description = serializers.CharField(allow_blank=True)
+    inviter_username = serializers.CharField()
+    role = serializers.CharField()
+
+
+class AcceptInvitationSerializer(serializers.Serializer):
+    """Serializer for accepting a project invitation with token."""
+
+    token = serializers.CharField(required=True)
 

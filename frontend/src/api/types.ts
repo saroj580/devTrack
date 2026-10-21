@@ -20,6 +20,7 @@ export interface RegisterData {
   username: string
   email: string
   password: string
+  invite_token?: string
 }
 
 export interface RegisterResponse {
@@ -28,6 +29,11 @@ export interface RegisterResponse {
   refresh?: string
   needs_verification?: boolean
   message?: string
+  joined_project?: {
+    id: number
+    name: string
+    role?: string
+  }
 }
 
 export interface VerifyEmailPayload {
@@ -122,6 +128,49 @@ export interface ProjectMember {
   user: User
   role: 'ADMIN' | 'MEMBER'
   joined_at: string
+}
+
+export interface ProjectInvitation {
+  id: number
+  project: number
+  email: string
+  role: 'ADMIN' | 'MEMBER'
+  status: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED'
+  inviter: {
+    id: number
+    username: string
+    email: string
+  }
+  is_valid: boolean
+  created_at: string
+  expires_at: string
+}
+
+export interface InviteMemberPayload {
+  username_or_email: string
+  role?: 'ADMIN' | 'MEMBER'
+}
+
+export interface InviteMemberResponse {
+  status?: 'added' | 'invited'
+  member?: ProjectMember
+  invitation?: ProjectInvitation
+  message?: string
+  id?: number
+  user?: User
+  role?: 'ADMIN' | 'MEMBER'
+  email?: string
+}
+
+export interface InvitationDetails {
+  valid: boolean
+  email: string
+  project_id: number
+  project_name: string
+  project_description: string
+  inviter_username: string
+  role: 'ADMIN' | 'MEMBER'
+  expires_at: string
 }
 
 export interface Task {

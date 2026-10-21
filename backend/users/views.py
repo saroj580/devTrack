@@ -348,7 +348,50 @@ class RegisterView(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
-        # Generate and dispatch 6-digit verification code
+        # Check if user registered via an invitation link
+        invite_token = request.data.get('invite_token', '').strip()
+        if invite_token:
+            from projects.models import ProjectInvitation, ProjectMember
+            invitation = (
+                ProjectInvitation.objects.filter(token=invite_token)
+                .select_related('project')
+                .first()
+            )
+            if invitation and invitation.is_valid:
+                # 1. Email is verified through receiving and clicking the invite token
+                user.is_email_verified = True
+                user.save(update_fields=['is_email_verified'])
+
+                # 2. Add as project member
+                membership, _ = ProjectMember.objects.get_or_create(
+                    project=invitation.project,
+                    user=user,
+                    defaults={'role': invitation.role},
+                )
+
+                # 3. Mark invite as accepted
+                invitation.status = ProjectInvitation.STATUS_ACCEPTED
+                invitation.save(update_fields=['status'])
+
+                # 4. Generate JWT tokens for direct onboarding
+                refresh = RefreshToken.for_user(user)
+                return Response(
+                    {
+                        'user': UserSerializer(user).data,
+                        'access': str(refresh.access_token),
+                        'refresh': str(refresh),
+                        'needs_verification': False,
+                        'joined_project': {
+                            'id': invitation.project.id,
+                            'name': invitation.project.name,
+                            'role': membership.role,
+                        },
+                        'message': f'Account created and joined {invitation.project.name} successfully!',
+                    },
+                    status=status.HTTP_201_CREATED,
+                )
+
+        # Standard registration: dispatch 6-digit verification code
         code_obj = EmailVerificationCode.generate_code(user)
         send_verification_email(user, code_obj.code)
 

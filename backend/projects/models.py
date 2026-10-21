@@ -1,4 +1,5 @@
 import re
+import secrets
 
 from django.conf import settings
 from django.db import models
@@ -250,3 +251,86 @@ class Comment(models.Model):
 
     def __str__(self) -> str:
         return f'Comment by {self.author.username} on {self.task.title}'
+
+
+class ProjectInvitation(models.Model):
+    """
+    Represents an invitation to join a project sent via email,
+    allowing both registered and unregistered users to join.
+    """
+
+    STATUS_PENDING = 'PENDING'
+    STATUS_ACCEPTED = 'ACCEPTED'
+    STATUS_REVOKED = 'REVOKED'
+    STATUS_EXPIRED = 'EXPIRED'
+
+    STATUS_CHOICES = (
+        (STATUS_PENDING, 'Pending'),
+        (STATUS_ACCEPTED, 'Accepted'),
+        (STATUS_REVOKED, 'Revoked'),
+        (STATUS_EXPIRED, 'Expired'),
+    )
+
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name='invitations',
+    )
+    inviter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='sent_invitations',
+    )
+    email = models.EmailField()
+    role = models.CharField(
+        max_length=20,
+        choices=ProjectMember.ROLE_CHOICES,
+        default=ProjectMember.ROLE_MEMBER,
+    )
+    token = models.CharField(max_length=64, unique=True, db_index=True)
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_PENDING,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ('-created_at',)
+
+    @classmethod
+    def create_or_refresh(cls, project: Project, inviter, email: str, role: str):
+        normalized_email = email.strip().lower()
+        token = secrets.token_urlsafe(32)
+        expires_at = timezone.now() + timezone.timedelta(days=7)
+
+        existing = cls.objects.filter(
+            project=project,
+            email__iexact=normalized_email,
+            status=cls.STATUS_PENDING,
+        ).first()
+
+        if existing:
+            existing.token = token
+            existing.role = role
+            existing.inviter = inviter
+            existing.expires_at = expires_at
+            existing.save()
+            return existing
+
+        return cls.objects.create(
+            project=project,
+            inviter=inviter,
+            email=normalized_email,
+            role=role,
+            token=token,
+            expires_at=expires_at,
+        )
+
+    @property
+    def is_valid(self) -> bool:
+        return self.status == self.STATUS_PENDING and timezone.now() < self.expires_at
+
+    def __str__(self) -> str:
+        return f'Invite for {self.email} to {self.project.name} ({self.status})'

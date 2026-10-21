@@ -3,6 +3,7 @@ Django settings for DevTrack backend project.
 """
 
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -91,8 +92,9 @@ ASGI_APPLICATION = 'config.asgi.application'
 # Default to local SQLite fallback when DATABASE_URL is not set.
 # For NeonDB PostgreSQL, provide DATABASE_URL in .env.
 DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
+IS_TESTING = 'pytest' in sys.modules or any('pytest' in arg for arg in sys.argv) or 'test' in sys.argv
 
-if DATABASE_URL and dj_database_url:
+if DATABASE_URL and dj_database_url and not IS_TESTING:
     DATABASES = {
         'default': dj_database_url.config(
             default=DATABASE_URL,
@@ -220,5 +222,8 @@ EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'True').lower() in ('true', '1',
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '').strip()
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '').strip()
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'DevTrack <noreply@devtrack.dev>')
+
+# Frontend application URL for email links
+FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173').rstrip('/')
 
 

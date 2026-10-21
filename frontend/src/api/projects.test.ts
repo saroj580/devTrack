@@ -92,4 +92,72 @@ describe('Projects API Service', () => {
 
     expect(deleteSpy).toHaveBeenCalledWith('/api/projects/2/')
   })
+
+  it('invites a new or existing member to a project', async () => {
+    const mockInviteResponse = {
+      status: 'invited' as const,
+      email: 'colleague@example.com',
+      message: 'Invitation email sent',
+    }
+
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: mockInviteResponse,
+    })
+
+    const result = await projectsApi.inviteMember(1, {
+      username_or_email: 'colleague@example.com',
+      role: 'MEMBER',
+    })
+
+    expect(postSpy).toHaveBeenCalledWith('/api/projects/1/members/', {
+      username_or_email: 'colleague@example.com',
+      role: 'MEMBER',
+    })
+    expect(result.status).toBe('invited')
+  })
+
+  it('validates an invitation token', async () => {
+    const mockDetails = {
+      valid: true,
+      email: 'invitee@domain.com',
+      project_id: 1,
+      project_name: 'Alpha Project',
+      project_description: 'Test',
+      inviter_username: 'owner',
+      role: 'ADMIN' as const,
+      expires_at: '2026-10-28T00:00:00Z',
+    }
+
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
+      data: mockDetails,
+    })
+
+    const result = await projectsApi.validateInvitation('secure_token_123')
+
+    expect(getSpy).toHaveBeenCalledWith('/api/projects/invitations/validate/', {
+      params: { token: 'secure_token_123' },
+    })
+    expect(result.valid).toBe(true)
+    expect(result.project_name).toBe('Alpha Project')
+  })
+
+  it('accepts an invitation with token', async () => {
+    const mockAcceptResponse = {
+      detail: 'Successfully joined Alpha Project!',
+      project_id: 1,
+      project_name: 'Alpha Project',
+      role: 'ADMIN',
+    }
+
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: mockAcceptResponse,
+    })
+
+    const result = await projectsApi.acceptInvitation('secure_token_123')
+
+    expect(postSpy).toHaveBeenCalledWith('/api/projects/invitations/accept/', {
+      token: 'secure_token_123',
+    })
+    expect(result.project_name).toBe('Alpha Project')
+  })
 })

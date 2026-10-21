@@ -4,17 +4,21 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from users.models import EmailVerificationCode
+
 User = get_user_model()
 
 
 class AuthAPITests(TestCase):
-    """Test suite for DevTrack JWT Authentication and Registration APIs."""
+    """Test suite for DevTrack JWT Authentication, Email Verification, and Registration APIs."""
 
     def setUp(self):
         self.client = APIClient()
         self.register_url = reverse('auth_register')
         self.token_url = reverse('token_obtain_pair')
         self.refresh_url = reverse('token_refresh')
+        self.verify_url = reverse('auth_verify_email')
+        self.resend_url = reverse('auth_resend_verification')
 
         self.user_data = {
             'username': 'devuser',
@@ -22,9 +26,11 @@ class AuthAPITests(TestCase):
             'password': 'StrongPassword123!',
         }
         self.user = User.objects.create_user(**self.user_data)
+        self.user.is_email_verified = True
+        self.user.save(update_fields=['is_email_verified'])
 
     def test_user_registration_success(self):
-        """Verify successful user registration and JWT token return."""
+        """Verify successful user registration triggers verification code and requires email verification."""
         payload = {
             'username': 'newdeveloper',
             'email': 'newdev@devtrack.io',
@@ -33,11 +39,19 @@ class AuthAPITests(TestCase):
         response = self.client.post(self.register_url, payload, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertIn('access', response.data)
-        self.assertIn('refresh', response.data)
+        self.assertTrue(response.data.get('needs_verification'))
+        self.assertNotIn('access', response.data)
         self.assertIn('user', response.data)
         self.assertEqual(response.data['user']['email'], payload['email'])
         self.assertEqual(response.data['user']['username'], payload['username'])
+        self.assertFalse(response.data['user']['is_email_verified'])
+
+        # Verify a 6-digit code was created in database
+        code_exists = EmailVerificationCode.objects.filter(
+            user__email=payload['email'],
+            is_used=False,
+        ).exists()
+        self.assertTrue(code_exists)
 
     def test_user_registration_duplicate_email_fails(self):
         """Verify that registering with an existing email returns 400 Bad Request."""
@@ -117,3 +131,81 @@ class AuthAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_unverified_user_cannot_login(self):
+        """Verify that an unverified user cannot log in and receives needs_verification flag."""
+        unverified_user = User.objects.create_user(
+            username='pendinguser',
+            email='pending@devtrack.io',
+            password='TestPassword123!',
+            is_email_verified=False,
+        )
+
+        payload = {
+            'username': unverified_user.username,
+            'password': 'TestPassword123!',
+        }
+        response = self.client.post(self.token_url, payload, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertTrue(response.data.get('needs_verification'))
+        self.assertEqual(response.data.get('email'), 'pending@devtrack.io')
+
+    def test_verify_email_success(self):
+        """Verify that submitting a valid code marks email verified and returns JWT tokens."""
+        pending_user = User.objects.create_user(
+            username='verifyuser',
+            email='verify@devtrack.io',
+            password='TestPassword123!',
+            is_email_verified=False,
+        )
+        code_obj = EmailVerificationCode.generate_code(pending_user)
+
+        payload = {
+            'email': pending_user.email,
+            'code': code_obj.code,
+        }
+        response = self.client.post(self.verify_url, payload, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('access', response.data)
+        self.assertIn('refresh', response.data)
+        self.assertTrue(response.data['user']['is_email_verified'])
+
+        pending_user.refresh_from_db()
+        self.assertTrue(pending_user.is_email_verified)
+
+    def test_verify_email_invalid_code_fails(self):
+        """Verify that submitting an incorrect code returns 400 Bad Request."""
+        pending_user = User.objects.create_user(
+            username='badcodeuser',
+            email='badcode@devtrack.io',
+            password='TestPassword123!',
+            is_email_verified=False,
+        )
+        EmailVerificationCode.generate_code(pending_user)
+
+        payload = {
+            'email': pending_user.email,
+            'code': '000000',
+        }
+        response = self.client.post(self.verify_url, payload, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('detail', response.data)
+
+    def test_resend_verification_cooldown(self):
+        """Verify that resending verification codes enforces a 60-second cooldown."""
+        pending_user = User.objects.create_user(
+            username='cooldownuser',
+            email='cooldown@devtrack.io',
+            password='TestPassword123!',
+            is_email_verified=False,
+        )
+        # 1. First code generated
+        EmailVerificationCode.generate_code(pending_user)
+
+        # 2. Immediate request to resend should trigger 429 Too Many Requests
+        response = self.client.post(self.resend_url, {'email': pending_user.email}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+

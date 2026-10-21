@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { AlertCircle, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
 import { GitHubLoginButton } from '@/components/auth/GitHubLoginButton'
 import { GoogleLoginButton } from '@/components/auth/GoogleLoginButton'
@@ -11,10 +11,14 @@ import { useAuth } from '@/hooks/useAuth'
 
 export default function Register() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { register, isAuthenticated } = useAuth()
 
+  const inviteToken = searchParams.get('invite_token') || ''
+  const emailParam = searchParams.get('email') || ''
+
   const [username, setUsername] = useState('')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(emailParam)
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -24,9 +28,13 @@ export default function Register() {
   // Redirect if already authenticated
   React.useEffect(() => {
     if (isAuthenticated) {
-      navigate('/dashboard', { replace: true })
+      if (inviteToken) {
+        navigate(`/accept-invite?token=${encodeURIComponent(inviteToken)}`, { replace: true })
+      } else {
+        navigate('/dashboard', { replace: true })
+      }
     }
-  }, [isAuthenticated, navigate])
+  }, [isAuthenticated, navigate, inviteToken])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -58,6 +66,7 @@ export default function Register() {
         username: username.trim(),
         email: email.trim().toLowerCase(),
         password,
+        invite_token: inviteToken || undefined,
       })
       if (res?.needs_verification) {
         navigate('/verify-email', {
@@ -91,10 +100,12 @@ export default function Register() {
           <span>DevTrack</span>
         </Link>
         <h2 className="mt-6 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Create your account
+          {inviteToken ? 'Claim Your Invitation' : 'Create your account'}
         </h2>
         <p className="mt-2 text-sm text-slate-600">
-          Start tracking development tasks and projects with ease
+          {inviteToken
+            ? 'Sign up to activate your account and join your new team project'
+            : 'Start tracking development tasks and projects with ease'}
         </p>
       </div>
 
@@ -102,6 +113,15 @@ export default function Register() {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
         <Card className="rounded-2xl border-slate-200/80 bg-white p-6 sm:p-8 shadow-sm">
           <CardContent className="p-0">
+            {inviteToken && (
+              <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/80 p-3.5 text-xs text-blue-900">
+                <Sparkles className="h-4 w-4 shrink-0 text-blue-600 mt-0.5" />
+                <div className="flex-1 leading-relaxed">
+                  <strong>You&apos;ve been invited!</strong> Signing up with this link will automatically activate your account and connect you to the project.
+                </div>
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"

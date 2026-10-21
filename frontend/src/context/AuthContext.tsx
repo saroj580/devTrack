@@ -13,7 +13,12 @@ import type {
   GoogleAuthResponse,
   LoginCredentials,
   RegisterData,
+  RegisterResponse,
+  ResendVerificationPayload,
+  ResendVerificationResponse,
   User,
+  VerifyEmailPayload,
+  VerifyEmailResponse,
 } from '@/api/types'
 import { AuthContext } from './auth-context-def'
 
@@ -76,7 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh)
 
     const userId = decodeTokenUserId(data.access) || 1
-    const userData: User = {
+    const userData: User = data.user || {
       id: userId,
       username: credentials.username,
       email: '',
@@ -88,8 +93,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(userData)
   }
 
-  const register = async (registerData: RegisterData): Promise<void> => {
+  const register = async (registerData: RegisterData): Promise<RegisterResponse> => {
     const data = await authApi.register(registerData)
+    if (data.access && data.refresh) {
+      localStorage.setItem(ACCESS_TOKEN_KEY, data.access)
+      localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh)
+      localStorage.setItem(USER_KEY, JSON.stringify(data.user))
+      setToken(data.access)
+      setRefreshToken(data.refresh)
+      setUser(data.user)
+    }
+    return data
+  }
+
+  const verifyEmail = async (payload: VerifyEmailPayload): Promise<VerifyEmailResponse> => {
+    const data = await authApi.verifyEmail(payload)
     localStorage.setItem(ACCESS_TOKEN_KEY, data.access)
     localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh)
     localStorage.setItem(USER_KEY, JSON.stringify(data.user))
@@ -97,6 +115,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(data.access)
     setRefreshToken(data.refresh)
     setUser(data.user)
+    return data
+  }
+
+  const resendVerification = async (payload: ResendVerificationPayload): Promise<ResendVerificationResponse> => {
+    return await authApi.resendVerification(payload)
   }
 
   const loginWithGoogle = async (payload: GoogleAuthPayload): Promise<GoogleAuthResponse> => {
@@ -140,6 +163,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         login,
         register,
+        verifyEmail,
+        resendVerification,
         loginWithGoogle,
         loginWithGitHub,
         logout,

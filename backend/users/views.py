@@ -4,23 +4,31 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-
-logger = logging.getLogger(__name__)
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.mail import send_mail
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenObtainPairView
 
+from .models import EmailVerificationCode
 from .serializers import (
+    CustomTokenObtainPairSerializer,
     GitHubAuthSerializer,
     GoogleAuthSerializer,
     RegisterSerializer,
+    ResendVerificationSerializer,
     UserSerializer,
+    VerifyEmailSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 User = get_user_model()
 
@@ -90,6 +98,9 @@ def get_or_create_google_user(payload: dict):
 
     user = User.objects.filter(email__iexact=email).first()
     if user:
+        if not user.is_email_verified:
+            user.is_email_verified = True
+            user.save(update_fields=['is_email_verified'])
         return user, False
 
     # Derive unique username from email
@@ -106,6 +117,7 @@ def get_or_create_google_user(payload: dict):
         username=username,
         email=email,
         password=None,
+        is_email_verified=True,
     )
     user.set_unusable_password()
 
@@ -232,6 +244,9 @@ def get_or_create_github_user(profile: dict):
     email = profile.get('email', '').strip().lower()
     user = User.objects.filter(email__iexact=email).first()
     if user:
+        if not user.is_email_verified:
+            user.is_email_verified = True
+            user.save(update_fields=['is_email_verified'])
         return user, False
 
     base_username = profile.get('username') or email.split('@')[0]
@@ -247,6 +262,7 @@ def get_or_create_github_user(profile: dict):
         username=username,
         email=email,
         password=None,
+        is_email_verified=True,
     )
     user.set_unusable_password()
 
@@ -261,9 +277,67 @@ def get_or_create_github_user(profile: dict):
     return user, True
 
 
+def send_verification_email(user, code: str):
+    """
+    Sends an email verification code to the user's email address.
+    """
+    subject = f"{code} is your DevTrack verification code"
+    message = (
+        f"Hi {user.username},\n\n"
+        f"Thank you for registering on DevTrack!\n\n"
+        f"Your 6-digit email verification code is: {code}\n\n"
+        f"This code will expire in 15 minutes. Please enter it in DevTrack to activate your account.\n\n"
+        f"If you did not request this code, you can safely ignore this email.\n\n"
+        f"— The DevTrack Team"
+    )
+    html_message = f"""
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+      <div style="margin-bottom: 20px;">
+        <h2 style="color: #0f172a; margin: 0; font-size: 22px; font-weight: 700;">DevTrack</h2>
+        <span style="color: #64748b; font-size: 13px;">Developer Workspace & Task Tracking</span>
+      </div>
+      <p style="color: #334155; font-size: 15px; line-height: 1.5; margin-bottom: 16px;">
+        Hi <strong>{user.username}</strong>,
+      </p>
+      <p style="color: #475569; font-size: 14px; line-height: 1.5; margin-bottom: 20px;">
+        To activate your account and verify that <strong>{user.email}</strong> belongs to you, enter this 6-digit verification code in DevTrack:
+      </p>
+      <div style="background-color: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px; padding: 18px; text-align: center; margin-bottom: 20px;">
+        <span style="font-size: 32px; font-weight: 800; letter-spacing: 6px; color: #2563eb; font-family: monospace;">{code}</span>
+      </div>
+      <p style="color: #64748b; font-size: 13px; line-height: 1.5; margin-bottom: 8px;">
+        This code expires in <strong>15 minutes</strong> and can only be used once.
+      </p>
+      <p style="color: #94a3b8; font-size: 12px; line-height: 1.5; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 16px;">
+        If you didn't create an account on DevTrack, please disregard this email.
+      </p>
+    </div>
+    """
+    try:
+        send_mail(
+            subject=subject,
+            message=message,
+            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'DevTrack <noreply@devtrack.dev>'),
+            recipient_list=[user.email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+    except (OSError, RuntimeError) as e:
+        logger.error(f"Failed to send verification email to {user.email}: {e}")
+
+
+class CustomTokenObtainPairView(TokenObtainPairView):
+    """
+    Custom JWT login view that enforces email verification before granting access.
+    """
+
+    serializer_class = CustomTokenObtainPairSerializer
+
+
 class RegisterView(generics.CreateAPIView):
     """
-    API endpoint allowing new users to register and receive JWT credentials.
+    API endpoint allowing new users to register.
+    Dispatches a 6-digit email verification code and blocks JWT generation until verified.
     """
 
     permission_classes = (AllowAny,)
@@ -274,15 +348,120 @@ class RegisterView(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
-        refresh = RefreshToken.for_user(user)
+        # Generate and dispatch 6-digit verification code
+        code_obj = EmailVerificationCode.generate_code(user)
+        send_verification_email(user, code_obj.code)
 
         response_data = {
             'user': UserSerializer(user).data,
-            'access': str(refresh.access_token),
-            'refresh': str(refresh),
-            'message': 'User registered successfully.',
+            'needs_verification': True,
+            'message': 'Registration successful. A 6-digit verification code has been sent to your email.',
         }
         return Response(response_data, status=status.HTTP_201_CREATED)
+
+
+class VerifyEmailView(APIView):
+    """
+    API endpoint for verifying an email verification code and activating the account.
+    Upon successful verification, returns JWT access and refresh tokens.
+    """
+
+    permission_classes = (AllowAny,)
+
+    def post(self, request, *args, **kwargs):
+        serializer = VerifyEmailSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data['email'].strip().lower()
+        code = serializer.validated_data['code'].strip()
+
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            return Response(
+                {'detail': 'No account found matching this email address.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if user.is_email_verified:
+            refresh = RefreshToken.for_user(user)
+            return Response({
+                'user': UserSerializer(user).data,
+                'access': str(refresh.access_token),
+                'refresh': str(refresh),
+                'message': 'Email is already verified. You are now logged in.',
+            }, status=status.HTTP_200_OK)
+
+        verification = EmailVerificationCode.objects.filter(
+            user=user,
+            code=code,
+            is_used=False,
+            expires_at__gte=timezone.now(),
+        ).first()
+
+        if not verification:
+            return Response(
+                {'detail': 'Invalid or expired verification code. Please request a new code.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        verification.is_used = True
+        verification.save(update_fields=['is_used'])
+
+        user.is_email_verified = True
+        user.save(update_fields=['is_email_verified'])
+
+        refresh = RefreshToken.for_user(user)
+        return Response({
+            'user': UserSerializer(user).data,
+            'access': str(refresh.access_token),
+            'refresh': str(refresh),
+            'message': 'Email verified successfully! Welcome to DevTrack.',
+        }, status=status.HTTP_200_OK)
+
+
+class ResendVerificationView(APIView):
+    """
+    API endpoint for resending a fresh verification code.
+    Enforces a 60-second cooldown per user to prevent spam.
+    """
+
+    permission_classes = (AllowAny,)
+
+    def post(self, request, *args, **kwargs):
+        serializer = ResendVerificationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data['email'].strip().lower()
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            return Response(
+                {'message': 'If an account exists with this email, a verification code was sent.'},
+                status=status.HTTP_200_OK,
+            )
+
+        if user.is_email_verified:
+            return Response(
+                {'detail': 'This email address is already verified.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Rate limit: 60 seconds
+        recent = EmailVerificationCode.objects.filter(
+            user=user,
+            created_at__gte=timezone.now() - timedelta(seconds=60),
+        ).exists()
+        if recent:
+            return Response(
+                {'detail': 'Please wait 60 seconds before requesting another verification code.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        code_obj = EmailVerificationCode.generate_code(user)
+        send_verification_email(user, code_obj.code)
+
+        return Response({
+            'message': 'A new 6-digit verification code has been sent to your email.',
+        }, status=status.HTTP_200_OK)
 
 
 class GoogleAuthView(APIView):

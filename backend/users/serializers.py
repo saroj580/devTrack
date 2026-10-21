@@ -1,5 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 User = get_user_model()
 
@@ -9,8 +11,28 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ('id', 'username', 'email')
-        read_only_fields = ('id',)
+        fields = ('id', 'username', 'email', 'is_email_verified')
+        read_only_fields = ('id', 'is_email_verified')
+
+
+class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    """Custom SimpleJWT serializer that blocks unverified accounts."""
+
+    def validate(self, attrs):
+        data = super().validate(attrs)
+
+        if not self.user.is_email_verified:
+            raise AuthenticationFailed(
+                {
+                    'detail': 'Please verify your email before logging in.',
+                    'needs_verification': True,
+                    'email': self.user.email,
+                },
+                code='email_not_verified',
+            )
+
+        data['user'] = UserSerializer(self.user).data
+        return data
 
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -38,8 +60,22 @@ class RegisterSerializer(serializers.ModelSerializer):
             username=validated_data['username'],
             email=validated_data['email'],
             password=validated_data['password'],
+            is_email_verified=False,
         )
         return user
+
+
+class VerifyEmailSerializer(serializers.Serializer):
+    """Serializer for validating email verification code submission."""
+
+    email = serializers.EmailField(required=True)
+    code = serializers.CharField(required=True, min_length=6, max_length=6)
+
+
+class ResendVerificationSerializer(serializers.Serializer):
+    """Serializer for requesting a new verification code."""
+
+    email = serializers.EmailField(required=True)
 
 
 class GoogleAuthSerializer(serializers.Serializer):
@@ -65,4 +101,5 @@ class GitHubAuthSerializer(serializers.Serializer):
 
     code = serializers.CharField(required=True)
     redirect_uri = serializers.CharField(required=False, allow_blank=True)
+
 

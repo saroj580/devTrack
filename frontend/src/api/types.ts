@@ -2,11 +2,13 @@ export interface User {
   id: number
   username: string
   email: string
+  is_email_verified?: boolean
 }
 
 export interface AuthTokens {
   access: string
   refresh: string
+  user?: User
 }
 
 export interface LoginCredentials {
@@ -22,9 +24,30 @@ export interface RegisterData {
 
 export interface RegisterResponse {
   user: User
+  access?: string
+  refresh?: string
+  needs_verification?: boolean
+  message?: string
+}
+
+export interface VerifyEmailPayload {
+  email: string
+  code: string
+}
+
+export interface VerifyEmailResponse {
+  user: User
   access: string
   refresh: string
-  message?: string
+  message: string
+}
+
+export interface ResendVerificationPayload {
+  email: string
+}
+
+export interface ResendVerificationResponse {
+  message: string
 }
 
 export interface TokenRefreshResponse {

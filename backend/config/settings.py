@@ -3,6 +3,7 @@ Django settings for DevTrack backend project.
 """
 
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -91,8 +92,9 @@ ASGI_APPLICATION = 'config.asgi.application'
 # Default to local SQLite fallback when DATABASE_URL is not set.
 # For NeonDB PostgreSQL, provide DATABASE_URL in .env.
 DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
+IS_TESTING = 'pytest' in sys.modules or any('pytest' in arg for arg in sys.argv) or 'test' in sys.argv
 
-if DATABASE_URL and dj_database_url:
+if DATABASE_URL and dj_database_url and not IS_TESTING:
     DATABASES = {
         'default': dj_database_url.config(
             default=DATABASE_URL,

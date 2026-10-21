@@ -220,4 +220,45 @@ describe('Auth Client & Utilities', () => {
     expect(getSpy).toHaveBeenCalledWith('/api/auth/github/url/')
     expect(result.client_id).toBe('gh-123')
   })
+
+  it('calls verifyEmail endpoint with email and 6-digit code', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: {
+        user: { id: 5, username: 'verifieddev', email: 'verified@devtrack.io', is_email_verified: true },
+        access: 'verified_access_token',
+        refresh: 'verified_refresh_token',
+        message: 'Email verified successfully!',
+      },
+    })
+
+    const result = await authApi.verifyEmail({
+      email: 'verified@devtrack.io',
+      code: '123456',
+    })
+
+    expect(postSpy).toHaveBeenCalledWith('/api/auth/verify-email/', {
+      email: 'verified@devtrack.io',
+      code: '123456',
+    })
+    expect(result.access).toBe('verified_access_token')
+    expect(result.user.is_email_verified).toBe(true)
+  })
+
+  it('calls resendVerification endpoint with email payload', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: {
+        message: 'A new 6-digit verification code has been sent to your email.',
+      },
+    })
+
+    const result = await authApi.resendVerification({
+      email: 'pending@devtrack.io',
+    })
+
+    expect(postSpy).toHaveBeenCalledWith('/api/auth/resend-verification/', {
+      email: 'pending@devtrack.io',
+    })
+    expect(result.message).toContain('verification code has been sent')
+  })
 })
+

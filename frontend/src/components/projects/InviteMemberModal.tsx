@@ -63,16 +63,25 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
 
     setIsSubmitting(true)
     try {
-      const member = await projectsApi.inviteMember(effectiveProjectId, {
+      const res = await projectsApi.inviteMember(effectiveProjectId, {
         username_or_email: trimmed,
         role,
       })
-      setSuccess(`Successfully added ${member.user.username} as ${role.toLowerCase()}!`)
-      onMemberInvited(effectiveProjectId, member)
+      if (res.status === 'invited') {
+        setSuccess(res.message || `Invitation email sent to ${res.email}! They can join via the link.`)
+      } else {
+        const username = res.user?.username || res.member?.user?.username || trimmed
+        setSuccess(res.message || `Successfully added ${username} as ${role.toLowerCase()}!`)
+        if (res.user) {
+          onMemberInvited(effectiveProjectId, res as unknown as ProjectMember)
+        } else if (res.member) {
+          onMemberInvited(effectiveProjectId, res.member)
+        }
+      }
       setUsernameOrEmail('')
       setTimeout(() => {
         handleClose()
-      }, 1200)
+      }, 1500)
     } catch (err) {
       setError(extractErrorMessage(err))
     } finally {
@@ -142,16 +151,21 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
             </select>
           </div>
 
-          <Input
-            label="Username or Email *"
-            id="invite-username"
-            placeholder="e.g. saroj or developer@example.com"
-            value={usernameOrEmail}
-            onChange={(e) => setUsernameOrEmail(e.target.value)}
-            disabled={isSubmitting}
-            required
-            autoFocus
-          />
+          <div>
+            <Input
+              label="Username or Email *"
+              id="invite-username"
+              placeholder="e.g. saroj or developer@example.com"
+              value={usernameOrEmail}
+              onChange={(e) => setUsernameOrEmail(e.target.value)}
+              disabled={isSubmitting}
+              required
+              autoFocus
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Enter an existing username or any email address. If they don&apos;t have an account yet, an invitation link will be sent to their email.
+            </p>
+          </div>
 
           <div className="space-y-1.5">
             <label className="block text-sm font-medium text-slate-700">Role</label>
@@ -189,10 +203,10 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
               {isSubmitting ? (
                 <span className="flex items-center gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Adding...
+                  Sending...
                 </span>
               ) : (
-                'Add Member'
+                'Invite / Add Member'
               )}
             </Button>
           </div>

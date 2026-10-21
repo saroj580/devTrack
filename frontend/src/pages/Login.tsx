@@ -18,6 +18,7 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Redirect if already authenticated
@@ -30,6 +31,7 @@ export default function Login() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
+    setUnverifiedEmail(null)
 
     if (!username.trim()) {
       setError('Please enter your username.')
@@ -46,9 +48,15 @@ export default function Login() {
       await login({ username: username.trim(), password })
       const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/dashboard'
       navigate(from, { replace: true })
-    } catch (err) {
-      const message = extractErrorMessage(err)
-      setError(message)
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { needs_verification?: boolean; email?: string; detail?: string } } }
+      if (axiosErr?.response?.data?.needs_verification) {
+        setUnverifiedEmail(axiosErr.response.data.email || '')
+        setError(axiosErr.response.data.detail || 'Please verify your email before logging in.')
+      } else {
+        const message = extractErrorMessage(err)
+        setError(message)
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -84,10 +92,22 @@ export default function Login() {
             {error && (
               <div
                 role="alert"
-                className="mb-6 flex items-start gap-3 rounded-lg border border-red-200 bg-red-50/80 p-3.5 text-sm text-red-800"
+                className="mb-6 rounded-xl border border-red-200 bg-red-50/90 p-4 text-sm text-red-800"
               >
-                <AlertCircle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" />
-                <div className="flex-1 leading-snug">{error}</div>
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" />
+                  <div className="flex-1 leading-snug">{error}</div>
+                </div>
+                {unverifiedEmail && (
+                  <div className="mt-3 pt-3 border-t border-red-200 flex justify-end">
+                    <Link
+                      to={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}
+                      className="inline-flex items-center text-xs font-semibold text-red-700 hover:text-red-900 bg-white hover:bg-red-50 border border-red-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                    >
+                      Verify Email Now &rarr;
+                    </Link>
+                  </div>
+                )}
               </div>
             )}
 

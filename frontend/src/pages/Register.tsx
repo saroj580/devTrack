@@ -54,12 +54,19 @@ export default function Register() {
 
     setIsSubmitting(true)
     try {
-      await register({
+      const res = await register({
         username: username.trim(),
         email: email.trim().toLowerCase(),
         password,
       })
-      navigate('/dashboard', { replace: true })
+      if (res?.needs_verification) {
+        navigate('/verify-email', {
+          state: { email: email.trim().toLowerCase() },
+          replace: true,
+        })
+      } else {
+        navigate('/dashboard', { replace: true })
+      }
     } catch (err) {
       const message = extractErrorMessage(err)
       setError(message)

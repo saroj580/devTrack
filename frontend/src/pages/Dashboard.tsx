@@ -21,6 +21,7 @@ import {
   TrendingUp,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
 import { projectsApi } from '@/api/projects'
@@ -33,6 +34,7 @@ import { KanbanBoard } from '@/components/tasks/KanbanBoard'
 import { TaskDetailModal } from '@/components/tasks/TaskDetailModal'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useAuth } from '@/hooks/useAuth'
 
 type DashboardTab = 'overview' | 'projects' | 'tasks' | 'team' | 'settings'
@@ -65,6 +67,24 @@ export function Dashboard() {
   // Action loading states
   const [deletingProjectId, setDeletingProjectId] = useState<number | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<number | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  // Confirmation dialog state
+  const [confirmDialog, setConfirmDialog] = useState<{
+    isOpen: boolean
+    title: string
+    message: React.ReactNode
+    confirmText?: string
+    cancelText?: string
+    isLoading?: boolean
+    error?: string | null
+    onConfirm: () => void | Promise<void>
+  }>({
+    isOpen: false,
+    title: '',
+    message: '',
+    onConfirm: () => {},
+  })
 
   // Dynamic Topbar notifications state
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
@@ -76,6 +96,13 @@ export function Dashboard() {
       return []
     }
   })
+
+  // Auto-dismiss action error after 5s
+  useEffect(() => {
+    if (!actionError) return
+    const timer = setTimeout(() => setActionError(null), 5000)
+    return () => clearTimeout(timer)
+  }, [actionError])
 
   // Dynamic notifications generated from live workspace projects and tasks
   const notifications = useMemo<NotificationItem[]>(() => {
@@ -240,33 +267,79 @@ export function Dashboard() {
     )
   }
 
-  const handleDeleteProject = async (projectId: number, projectName: string) => {
-    if (!window.confirm(`Are you sure you want to delete "${projectName}"? This will also delete all associated tasks.`)) {
-      return
-    }
-
-    setDeletingProjectId(projectId)
-    try {
-      await projectsApi.delete(projectId)
-      setProjects((prev) => prev.filter((p) => p.id !== projectId))
-      setTasks((prev) => prev.filter((t) => t.project.id !== projectId))
-    } catch (err) {
-      alert(extractErrorMessage(err))
-    } finally {
-      setDeletingProjectId(null)
-    }
+  const closeConfirmDialog = () => {
+    setConfirmDialog((prev) => ({ ...prev, isOpen: false, error: null }))
   }
 
-  const handleDeleteTask = async (taskId: number) => {
-    setDeletingTaskId(taskId)
-    try {
-      await tasksApi.delete(taskId)
-      setTasks((prev) => prev.filter((t) => t.id !== taskId))
-    } catch (err) {
-      alert(extractErrorMessage(err))
-    } finally {
-      setDeletingTaskId(null)
-    }
+  const handleDeleteProject = (projectId: number, projectName: string) => {
+    setConfirmDialog({
+      isOpen: true,
+      title: 'Delete Project',
+      message: (
+        <span>
+          Are you sure you want to delete <strong className="font-semibold text-slate-900 dark:text-white">"{projectName}"</strong>? This will also delete all associated tasks.
+        </span>
+      ),
+      confirmText: 'Yes, Delete',
+      cancelText: 'No, Cancel',
+      error: null,
+      isLoading: false,
+      onConfirm: async () => {
+        setConfirmDialog((prev) => ({ ...prev, isLoading: true, error: null }))
+        setDeletingProjectId(projectId)
+        try {
+          await projectsApi.delete(projectId)
+          setProjects((prev) => prev.filter((p) => p.id !== projectId))
+          setTasks((prev) => prev.filter((t) => t.project.id !== projectId))
+          setConfirmDialog((prev) => ({ ...prev, isOpen: false, isLoading: false }))
+        } catch (err) {
+          setConfirmDialog((prev) => ({
+            ...prev,
+            isLoading: false,
+            error: extractErrorMessage(err),
+          }))
+        } finally {
+          setDeletingProjectId(null)
+        }
+      },
+    })
+  }
+
+  const handleDeleteTask = (taskId: number, taskTitle?: string) => {
+    setConfirmDialog({
+      isOpen: true,
+      title: 'Delete Task',
+      message: (
+        <span>
+          Are you sure you want to delete {taskTitle ? (
+            <strong className="font-semibold text-slate-900 dark:text-white">"{taskTitle}"</strong>
+          ) : (
+            'this task'
+          )}? This action cannot be undone.
+        </span>
+      ),
+      confirmText: 'Yes, Delete',
+      cancelText: 'No, Cancel',
+      error: null,
+      isLoading: false,
+      onConfirm: async () => {
+        setConfirmDialog((prev) => ({ ...prev, isLoading: true, error: null }))
+        setDeletingTaskId(taskId)
+        try {
+          await tasksApi.delete(taskId)
+          setTasks((prev) => prev.filter((t) => t.id !== taskId))
+          setConfirmDialog((prev) => ({ ...prev, isOpen: false, isLoading: false }))
+        } catch (err) {
+          setConfirmDialog((prev) => ({
+            ...prev,
+            isLoading: false,
+            error: extractErrorMessage(err),
+          }))
+        } finally {
+          setDeletingTaskId(null)
+        }
+      },
+    })
   }
 
   const handleTaskStatusChange = async (taskId: number, newStatus: 'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE') => {
@@ -274,7 +347,7 @@ export function Dashboard() {
       const updated = await tasksApi.update(taskId, { status: newStatus })
       setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)))
     } catch (err) {
-      alert(extractErrorMessage(err))
+      setActionError(extractErrorMessage(err))
     }
   }
 
@@ -955,7 +1028,7 @@ export function Dashboard() {
 
                             <button
                               type="button"
-                              onClick={() => handleDeleteTask(t.id)}
+                              onClick={() => handleDeleteTask(t.id, t.title)}
                               disabled={deletingTaskId === t.id}
                               className="p-1.5 text-slate-400 hover:text-red-600 transition-colors rounded-lg cursor-pointer"
                               title="Delete task"
@@ -1105,6 +1178,7 @@ export function Dashboard() {
       <CreateTaskModal
         isOpen={isCreateTaskOpen}
         projects={projects}
+        selectedProjectId={selectedProjectFilter !== 'ALL' ? selectedProjectFilter : undefined}
         onClose={() => setIsCreateTaskOpen(false)}
         onTaskCreated={handleTaskCreated}
       />
@@ -1128,6 +1202,37 @@ export function Dashboard() {
         onTaskUpdated={handleTaskUpdated}
         onTaskDeleted={handleTaskDeleted}
       />
+
+      {/* Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={confirmDialog.isOpen}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmText={confirmDialog.confirmText}
+        cancelText={confirmDialog.cancelText}
+        error={confirmDialog.error}
+        isLoading={confirmDialog.isLoading}
+        onConfirm={confirmDialog.onConfirm}
+        onClose={closeConfirmDialog}
+      />
+
+      {/* Action Error Notification Toast */}
+      {actionError && (
+        <div
+          role="alert"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 shadow-xl dark:border-red-900/50 dark:bg-red-950/90 dark:text-red-300 animate-in slide-in-from-bottom-2"
+        >
+          <AlertCircle className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+          <span className="font-medium">{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="ml-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

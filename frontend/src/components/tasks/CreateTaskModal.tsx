@@ -22,9 +22,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   onClose,
   onTaskCreated,
 }) => {
-  const [projectId, setProjectId] = useState<number>(() => {
-    return selectedProjectId || (projects[0]?.id ?? 0)
-  })
+  const [selectedId, setSelectedId] = useState<number | null>(null)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'>('BACKLOG')
@@ -35,12 +33,21 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Fetch project members when project changes to populate assignee dropdown
+  // Derive active project ID dynamically from user selection, selected prop, or first available project
+  const activeProjectId =
+    (selectedId !== null && projects.some((p) => p.id === selectedId) ? selectedId : null) ??
+    (selectedProjectId && projects.some((p) => p.id === selectedProjectId) ? selectedProjectId : null) ??
+    projects[0]?.id ??
+    0
+
+  // Fetch project members when active project changes to populate assignee dropdown
   useEffect(() => {
-    if (!projectId) return
+    if (!activeProjectId) {
+      return
+    }
 
     let isMounted = true
-    projectsApi.getMembers(projectId)
+    projectsApi.getMembers(activeProjectId)
       .then((data) => {
         if (isMounted) setMembers(data)
       })
@@ -51,7 +58,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     return () => {
       isMounted = false
     }
-  }, [projectId])
+  }, [activeProjectId])
 
   if (!isOpen) return null
 
@@ -62,6 +69,8 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     setDescription('')
     setAssigneeId('')
     setDueDate('')
+    setSelectedId(null)
+    setMembers([])
     onClose()
   }
 
@@ -69,7 +78,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     e.preventDefault()
     setError(null)
 
-    if (!projectId) {
+    if (!activeProjectId) {
       setError('Please select a project.')
       return
     }
@@ -85,7 +94,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       const task = await tasksApi.create({
         title: trimmed,
         description: description.trim(),
-        project_id: projectId,
+        project_id: activeProjectId,
         status,
         priority,
         assignee_id: assigneeId === '' ? null : Number(assigneeId),
@@ -142,19 +151,25 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           <div className="space-y-1.5">
             <label className="block text-sm font-medium text-slate-700">Project *</label>
             <select
-              value={projectId}
+              value={activeProjectId}
               onChange={(e) => {
-                setProjectId(Number(e.target.value))
+                setSelectedId(Number(e.target.value))
                 setAssigneeId('')
               }}
-              disabled={isSubmitting}
+              disabled={isSubmitting || projects.length === 0}
               className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
+              {projects.length === 0 ? (
+                <option value={0} disabled>
+                  No projects available
                 </option>
-              ))}
+              ) : (
+                projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 

@@ -19,6 +19,7 @@ import { commentsApi } from '@/api/comments'
 import { tasksApi } from '@/api/tasks'
 import type { Comment, Task } from '@/api/types'
 import { Button } from '@/components/ui/Button'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useAuth } from '@/hooks/useAuth'
 import {
   copyToClipboard,
@@ -70,6 +71,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
   const [isUpdatingDueDate, setIsUpdatingDueDate] = useState(false)
   const [isDeletingTask, setIsDeletingTask] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [commentToDelete, setCommentToDelete] = useState<number | null>(null)
+  const [isDeletingComment, setIsDeletingComment] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [copiedBranch, setCopiedBranch] = useState(false)
 
@@ -162,16 +166,14 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     }
   }
 
-  const handleDeleteTask = async () => {
-    if (!window.confirm(`Are you sure you want to delete task "${task.title}"?`)) {
-      return
-    }
-
+  const handleConfirmDeleteTask = async () => {
+    if (!task) return
     setIsDeletingTask(true)
     setErrorMessage(null)
 
     try {
       await tasksApi.delete(task.id)
+      setShowDeleteConfirm(false)
       onTaskDeleted(task.id)
       onClose()
     } catch (err) {
@@ -203,12 +205,17 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     }
   }
 
-  const handleDeleteComment = async (commentId: number) => {
+  const handleConfirmDeleteComment = async () => {
+    if (!commentToDelete) return
+    setIsDeletingComment(true)
     try {
-      await commentsApi.delete(commentId)
-      setComments((prev) => prev.filter((c) => c.id !== commentId))
+      await commentsApi.delete(commentToDelete)
+      setComments((prev) => prev.filter((c) => c.id !== commentToDelete))
+      setCommentToDelete(null)
     } catch (err) {
       setCommentError(extractErrorMessage(err))
+    } finally {
+      setIsDeletingComment(false)
     }
   }
 
@@ -318,7 +325,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleDeleteTask}
+              onClick={() => setShowDeleteConfirm(true)}
               disabled={isDeletingTask}
               className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
               title="Delete Task"
@@ -462,7 +469,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                         {isAuthor && (
                           <button
                             type="button"
-                            onClick={() => handleDeleteComment(c.id)}
+                            onClick={() => setCommentToDelete(c.id)}
                             className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-600 transition-opacity p-1 cursor-pointer"
                             title="Delete comment"
                           >
@@ -506,6 +513,50 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Task Deletion Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        title="Delete Task"
+        message={
+          <span>
+            Are you sure you want to delete task{' '}
+            <strong className="font-semibold text-slate-900 dark:text-white">
+              "{task.title}"
+            </strong>
+            ? This action cannot be undone.
+          </span>
+        }
+        confirmText="Yes, Delete"
+        cancelText="No, Cancel"
+        error={errorMessage}
+        isLoading={isDeletingTask}
+        onConfirm={handleConfirmDeleteTask}
+        onClose={() => {
+          if (!isDeletingTask) {
+            setShowDeleteConfirm(false)
+            setErrorMessage(null)
+          }
+        }}
+      />
+
+      {/* Comment Deletion Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={commentToDelete !== null}
+        title="Delete Comment"
+        message="Are you sure you want to delete this comment? This action cannot be undone."
+        confirmText="Yes, Delete"
+        cancelText="No, Cancel"
+        error={commentError}
+        isLoading={isDeletingComment}
+        onConfirm={handleConfirmDeleteComment}
+        onClose={() => {
+          if (!isDeletingComment) {
+            setCommentToDelete(null)
+            setCommentError(null)
+          }
+        }}
+      />
     </div>
   )
 }

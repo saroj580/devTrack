@@ -8,7 +8,11 @@ import type {
   LoginCredentials,
   RegisterData,
   RegisterResponse,
+  ResendVerificationPayload,
+  ResendVerificationResponse,
   TokenRefreshResponse,
+  VerifyEmailPayload,
+  VerifyEmailResponse,
 } from './types'
 
 export const authApi = {
@@ -19,6 +23,16 @@ export const authApi = {
 
   async register(data: RegisterData): Promise<RegisterResponse> {
     const response = await apiClient.post<RegisterResponse>('/api/register/', data)
+    return response.data
+  },
+
+  async verifyEmail(payload: VerifyEmailPayload): Promise<VerifyEmailResponse> {
+    const response = await apiClient.post<VerifyEmailResponse>('/api/auth/verify-email/', payload)
+    return response.data
+  },
+
+  async resendVerification(payload: ResendVerificationPayload): Promise<ResendVerificationResponse> {
+    const response = await apiClient.post<ResendVerificationResponse>('/api/auth/resend-verification/', payload)
     return response.data
   },
 

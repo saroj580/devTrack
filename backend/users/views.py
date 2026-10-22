@@ -1,14 +1,17 @@
 import json
 import logging
 import re
+import smtplib
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.mail import send_mail
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
@@ -91,6 +94,7 @@ def exchange_google_code(code: str, redirect_uri: str = '') -> dict:
 def get_or_create_google_user(payload: dict):
     """
     Finds or creates a DevTrack user linked to the verified Google email.
+    Safely handles concurrent requests using transaction.atomic() and IntegrityError fallback.
     """
     email = payload.get('email', '').strip().lower()
     if not email:
@@ -107,29 +111,50 @@ def get_or_create_google_user(payload: dict):
     base_username = email.split('@')[0].strip()
     sanitized_username = re.sub(r'[^a-zA-Z0-9_]', '_', base_username) or 'google_user'
 
-    username = sanitized_username
-    suffix = 1
-    while User.objects.filter(username__iexact=username).exists():
-        username = f"{sanitized_username}_{suffix}"
-        suffix += 1
-
-    user = User.objects.create_user(
-        username=username,
-        email=email,
-        password=None,
-        is_email_verified=True,
-    )
-    user.set_unusable_password()
-
     name = payload.get('name', '')
+    first_name = ''
+    last_name = ''
     if name:
         name_parts = name.split(None, 1)
-        user.first_name = name_parts[0][:30]
+        first_name = name_parts[0][:30]
         if len(name_parts) > 1:
-            user.last_name = name_parts[1][:30]
-    user.save()
+            last_name = name_parts[1][:30]
 
-    return user, True
+    candidate_username = sanitized_username
+    suffix = 1
+    while User.objects.filter(username__iexact=candidate_username).exists():
+        candidate_username = f"{sanitized_username}_{suffix}"
+        suffix += 1
+
+    # Retry loop in case of concurrent insert of same email or username
+    for _ in range(5):
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    username=candidate_username,
+                    email=email,
+                    password=None,
+                    is_email_verified=True,
+                    first_name=first_name,
+                    last_name=last_name,
+                )
+                user.set_unusable_password()
+                user.save(update_fields=['password'])
+                return user, True
+        except IntegrityError:
+            # Check if user with this email was created concurrently
+            user = User.objects.filter(email__iexact=email).first()
+            if user:
+                return user, False
+            # Username collision happened concurrently with another user
+            candidate_username = f"{sanitized_username}_{uuid.uuid4().hex[:6]}"
+
+    # Fallback check
+    user = User.objects.filter(email__iexact=email).first()
+    if user:
+        return user, False
+
+    raise IntegrityError("Could not create Google user due to repeated concurrency conflicts.")
 
 
 def exchange_github_code(code: str, redirect_uri: str = '') -> dict:
@@ -240,6 +265,7 @@ def exchange_github_code(code: str, redirect_uri: str = '') -> dict:
 def get_or_create_github_user(profile: dict):
     """
     Finds or creates a DevTrack user linked to verified GitHub profile.
+    Safely handles concurrent requests using transaction.atomic() and IntegrityError fallback.
     """
     email = profile.get('email', '').strip().lower()
     user = User.objects.filter(email__iexact=email).first()
@@ -252,29 +278,46 @@ def get_or_create_github_user(profile: dict):
     base_username = profile.get('username') or email.split('@')[0]
     sanitized_username = re.sub(r'[^a-zA-Z0-9_]', '_', base_username) or 'github_user'
 
-    username = sanitized_username
-    suffix = 1
-    while User.objects.filter(username__iexact=username).exists():
-        username = f"{sanitized_username}_{suffix}"
-        suffix += 1
-
-    user = User.objects.create_user(
-        username=username,
-        email=email,
-        password=None,
-        is_email_verified=True,
-    )
-    user.set_unusable_password()
-
     name = profile.get('name', '')
+    first_name = ''
+    last_name = ''
     if name:
         name_parts = name.split(None, 1)
-        user.first_name = name_parts[0][:30]
+        first_name = name_parts[0][:30]
         if len(name_parts) > 1:
-            user.last_name = name_parts[1][:30]
-    user.save()
+            last_name = name_parts[1][:30]
 
-    return user, True
+    candidate_username = sanitized_username
+    suffix = 1
+    while User.objects.filter(username__iexact=candidate_username).exists():
+        candidate_username = f"{sanitized_username}_{suffix}"
+        suffix += 1
+
+    for _ in range(5):
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    username=candidate_username,
+                    email=email,
+                    password=None,
+                    is_email_verified=True,
+                    first_name=first_name,
+                    last_name=last_name,
+                )
+                user.set_unusable_password()
+                user.save(update_fields=['password'])
+                return user, True
+        except IntegrityError:
+            user = User.objects.filter(email__iexact=email).first()
+            if user:
+                return user, False
+            candidate_username = f"{sanitized_username}_{uuid.uuid4().hex[:6]}"
+
+    user = User.objects.filter(email__iexact=email).first()
+    if user:
+        return user, False
+
+    raise IntegrityError("Could not create GitHub user due to repeated concurrency conflicts.")
 
 
 def send_verification_email(user, code: str):
@@ -322,7 +365,7 @@ def send_verification_email(user, code: str):
             html_message=html_message,
             fail_silently=False,
         )
-    except (OSError, RuntimeError) as e:
+    except (OSError, RuntimeError, smtplib.SMTPException) as e:
         logger.error(f"Failed to send verification email to {user.email}: {e}")
 
 
@@ -400,6 +443,9 @@ class RegisterView(generics.CreateAPIView):
             'needs_verification': True,
             'message': 'Registration successful. A 6-digit verification code has been sent to your email.',
         }
+        if settings.DEBUG and 'console' in getattr(settings, 'EMAIL_BACKEND', ''):
+            logger.info("[DEV CONSOLE EMAIL] Verification code for %s: %s", user.email, code_obj.code)
+            response_data['dev_code'] = code_obj.code
         return Response(response_data, status=status.HTTP_201_CREATED)
 
 
@@ -502,9 +548,14 @@ class ResendVerificationView(APIView):
         code_obj = EmailVerificationCode.generate_code(user)
         send_verification_email(user, code_obj.code)
 
-        return Response({
+        response_data = {
             'message': 'A new 6-digit verification code has been sent to your email.',
-        }, status=status.HTTP_200_OK)
+        }
+        if settings.DEBUG and 'console' in getattr(settings, 'EMAIL_BACKEND', ''):
+            logger.info("[DEV CONSOLE EMAIL] Resent verification code for %s: %s", user.email, code_obj.code)
+            response_data['dev_code'] = code_obj.code
+
+        return Response(response_data, status=status.HTTP_200_OK)
 
 
 class GoogleAuthView(APIView):
@@ -550,6 +601,12 @@ class GoogleAuthView(APIView):
                 'message': 'Google authentication successful.',
             }, status=status.HTTP_200_OK)
 
+        except IntegrityError as e:
+            logger.error("Database conflict during Google authentication: %s", e)
+            return Response(
+                {'detail': 'A database conflict occurred during authentication. Please try signing in again.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except ValueError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except urllib.error.URLError as e:
@@ -617,6 +674,12 @@ class GitHubAuthView(APIView):
                 'message': 'GitHub authentication successful.',
             }, status=status.HTTP_200_OK)
 
+        except IntegrityError as e:
+            logger.error("Database conflict during GitHub authentication: %s", e)
+            return Response(
+                {'detail': 'A database conflict occurred during authentication. Please try signing in again.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except ValueError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except urllib.error.URLError as e:

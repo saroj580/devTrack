@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { AlertCircle, CheckCircle2, Loader2, Mail, RefreshCw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Loader2, Mail, RefreshCw, Sparkles } from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
@@ -19,8 +19,10 @@ export default function VerifyEmail() {
     (location.state as { email?: string })?.email ||
     ''
 
+  const initialDevCode = (location.state as { dev_code?: string })?.dev_code || null
   const [email, setEmail] = useState(initialEmail)
-  const [code, setCode] = useState('')
+  const [code, setCode] = useState(initialDevCode || '')
+  const [devCode, setDevCode] = useState<string | null>(initialDevCode)
   const [error, setError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -91,6 +93,9 @@ export default function VerifyEmail() {
     try {
       const response = await resendVerification({ email: trimmedEmail })
       setSuccessMessage(response.message || 'Verification code resent! Please check your inbox.')
+      if (response?.dev_code) {
+        setDevCode(response.dev_code)
+      }
       setResendCooldown(60)
     } catch (err) {
       setError(extractErrorMessage(err))
@@ -159,6 +164,29 @@ export default function VerifyEmail() {
               >
                 <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
                 <div className="flex-1 leading-snug">{successMessage}</div>
+              </div>
+            )}
+
+            {/* Dev Mode Code Helper (When console backend is active) */}
+            {devCode && (
+              <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 text-xs text-amber-900">
+                <div className="flex items-center gap-1.5 font-semibold text-amber-800 mb-1">
+                  <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>Development Mode (Console Email Active)</span>
+                </div>
+                <p className="text-amber-700 leading-relaxed mb-2.5">
+                  SMTP credentials are not configured in backend .env. The verification code was printed to your terminal:
+                </p>
+                <div className="flex items-center justify-between bg-white rounded-lg px-3 py-2 border border-amber-200">
+                  <span className="font-mono font-bold text-amber-900 tracking-widest text-sm">{devCode}</span>
+                  <button
+                    type="button"
+                    onClick={() => setCode(devCode)}
+                    className="text-xs font-semibold text-amber-700 hover:text-amber-900 hover:underline cursor-pointer"
+                  >
+                    Auto-fill Code &rarr;
+                  </button>
+                </div>
               </div>
             )}
 

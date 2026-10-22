@@ -29,6 +29,7 @@ export interface RegisterResponse {
   refresh?: string
   needs_verification?: boolean
   message?: string
+  dev_code?: string
   joined_project?: {
     id: number
     name: string
@@ -54,6 +55,7 @@ export interface ResendVerificationPayload {
 
 export interface ResendVerificationResponse {
   message: string
+  dev_code?: string
 }
 
 export interface TokenRefreshResponse {

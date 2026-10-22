@@ -70,7 +70,10 @@ export default function Register() {
       })
       if (res?.needs_verification) {
         navigate('/verify-email', {
-          state: { email: email.trim().toLowerCase() },
+          state: {
+            email: email.trim().toLowerCase(),
+            dev_code: res?.dev_code,
+          },
           replace: true,
         })
       } else {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
@@ -32,11 +32,13 @@ export default function OAuthCallback() {
     initialError ? 'error' : 'loading'
   )
   const [errorMessage, setErrorMessage] = useState<string | null>(() => initialError)
+  const hasRequested = useRef(false)
 
   useEffect(() => {
-    if (!code || initialError) {
+    if (!code || initialError || hasRequested.current) {
       return
     }
+    hasRequested.current = true
 
     let isMounted = true
 

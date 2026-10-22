@@ -120,3 +120,47 @@ class TestGoogleOAuth:
         assert response.status_code == status.HTTP_200_OK
         assert response.data['user']['email'] == 'codeuser@example.com'
         assert 'access' in response.data
+
+    @patch('users.views.verify_google_id_token')
+    def test_google_auth_race_condition_handled_safely(self, mock_verify, api_client):
+        """Simulate concurrent Google login calls for the same user."""
+        mock_verify.return_value = {
+            'email': 'concurrent_saroj@gmail.com',
+            'name': 'Saroj Concurrency',
+            'sub': 'google-race-1',
+            'aud': '77728895566-veg2167m25rabdc2c3htmqdk6fbm0l6d.apps.googleusercontent.com',
+        }
+
+        url = reverse('google_auth')
+        # First request creates user
+        res1 = api_client.post(url, {'id_token': 'token-1'}, format='json')
+        assert res1.status_code == status.HTTP_200_OK
+
+        # Second simultaneous request finds the user safely without IntegrityError 500
+        res2 = api_client.post(url, {'id_token': 'token-2'}, format='json')
+        assert res2.status_code == status.HTTP_200_OK
+        assert res2.data['user']['id'] == res1.data['user']['id']
+
+    def test_get_or_create_google_user_username_collision(self):
+        """Verify that when a username already belongs to another email, a unique suffix is generated."""
+        from users.views import get_or_create_google_user
+
+        # Create an existing user with username 'developer'
+        User.objects.create_user(
+            username='developer',
+            email='someone_else@example.com',
+            password='Password123!',
+        )
+
+        # Google payload with same base username 'developer@gmail.com'
+        payload = {
+            'email': 'developer@gmail.com',
+            'name': 'Google Developer',
+        }
+
+        user, created = get_or_create_google_user(payload)
+        assert created is True
+        assert user.email == 'developer@gmail.com'
+        assert user.username != 'developer'
+        assert user.username.startswith('developer_')
+

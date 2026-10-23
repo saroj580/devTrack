@@ -1,8 +1,18 @@
-import React, { useState } from 'react'
-import { AlertCircle, CheckCircle2, Loader2, UserPlus, X } from 'lucide-react'
+import React, { useCallback, useEffect, useState } from 'react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Mail,
+  RefreshCw,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
 import { projectsApi } from '@/api/projects'
-import type { Project, ProjectMember } from '@/api/types'
+import type { Project, ProjectInvitation, ProjectMember } from '@/api/types'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 
@@ -21,7 +31,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
   onClose,
   onMemberInvited,
 }) => {
-  // User manual selection override (null means use prop or default to first project)
+  const [activeTab, setActiveTab] = useState<'invite' | 'pending'>('invite')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [usernameOrEmail, setUsernameOrEmail] = useState('')
   const [role, setRole] = useState<'MEMBER' | 'ADMIN'>('MEMBER')
@@ -29,11 +39,57 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
   const [success, setSuccess] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Derive active project ID cleanly without useEffect
+  // Pending invitations state
+  const [pendingInvitations, setPendingInvitations] = useState<ProjectInvitation[]>([])
+  const [isLoadingPending, setIsLoadingPending] = useState(false)
+  const [resendingId, setResendingId] = useState<number | null>(null)
+  const [revokingId, setRevokingId] = useState<number | null>(null)
+
+  // Derive active project ID cleanly
   const effectiveProjectId =
     (selectedId !== null && projects.some((p) => p.id === selectedId))
       ? selectedId
       : (selectedProjectId || (projects[0]?.id ?? 0))
+
+  const selectedProject = projects.find((p) => p.id === effectiveProjectId)
+
+  // Load pending invitations
+  const refreshPendingInvitations = useCallback(async (projId: number) => {
+    if (!projId) return
+    setIsLoadingPending(true)
+    try {
+      const data = await projectsApi.getInvitations(projId)
+      setPendingInvitations(data)
+    } catch {
+      setPendingInvitations([])
+    } finally {
+      setIsLoadingPending(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isOpen || !effectiveProjectId) return
+    let ignore = false
+    const fetchInvites = async () => {
+      try {
+        const data = await projectsApi.getInvitations(effectiveProjectId)
+        if (!ignore) {
+          setPendingInvitations(data)
+          setIsLoadingPending(false)
+        }
+      } catch {
+        if (!ignore) {
+          setPendingInvitations([])
+          setIsLoadingPending(false)
+        }
+      }
+    }
+
+    fetchInvites()
+    return () => {
+      ignore = true
+    }
+  }, [isOpen, effectiveProjectId])
 
   if (!isOpen) return null
 
@@ -42,6 +98,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
     setError(null)
     setSuccess(null)
     setUsernameOrEmail('')
+    setActiveTab('invite')
     onClose()
   }
 
@@ -68,7 +125,12 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         role,
       })
       if (res.status === 'invited') {
-        setSuccess(res.message || `Invitation email sent to ${res.email}! They can join via the link.`)
+        setSuccess(
+          res.message ||
+            `Invitation email sent to ${res.email}! A 7-day invite link has been dispatched.`
+        )
+        // Refresh pending invitations
+        refreshPendingInvitations(effectiveProjectId)
       } else {
         const username = res.user?.username || res.member?.user?.username || trimmed
         setSuccess(res.message || `Successfully added ${username} as ${role.toLowerCase()}!`)
@@ -79,13 +141,38 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         }
       }
       setUsernameOrEmail('')
-      setTimeout(() => {
-        handleClose()
-      }, 1500)
     } catch (err) {
       setError(extractErrorMessage(err))
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  const handleResend = async (invitationId: number, email: string) => {
+    setResendingId(invitationId)
+    setError(null)
+    try {
+      const res = await projectsApi.resendInvitation(effectiveProjectId, invitationId)
+      setSuccess(res.detail || `Invitation email resent to ${email}!`)
+      refreshPendingInvitations(effectiveProjectId)
+    } catch (err) {
+      setError(extractErrorMessage(err))
+    } finally {
+      setResendingId(null)
+    }
+  }
+
+  const handleRevoke = async (invitationId: number, email: string) => {
+    setRevokingId(invitationId)
+    setError(null)
+    try {
+      await projectsApi.revokeInvitation(effectiveProjectId, invitationId)
+      setPendingInvitations((prev) => prev.filter((i) => i.id !== invitationId))
+      setSuccess(`Invitation for ${email} has been revoked.`)
+    } catch (err) {
+      setError(extractErrorMessage(err))
+    } finally {
+      setRevokingId(null)
     }
   }
 
@@ -100,48 +187,44 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         onClick={handleClose}
       />
 
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl transition-all">
-        <div className="flex items-start justify-between pb-4 border-b border-slate-100">
+      <div className="relative w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl transition-all border border-slate-100 dark:border-slate-800">
+        {/* Header */}
+        <div className="flex items-start justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400">
               <UserPlus className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-slate-900">Invite Team Member</h3>
-              <p className="text-xs text-slate-500">Collaborate with other developers on projects</p>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Team Collaboration</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {selectedProject ? selectedProject.name : 'Select a project to invite collaborators'}
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {error && (
-          <div role="alert" className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            <AlertCircle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
-            <div className="flex-1 leading-snug">{error}</div>
-          </div>
-        )}
-
-        {success && (
-          <div role="status" className="mt-4 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
-            <div className="flex-1 leading-snug">{success}</div>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-slate-700">Project</label>
+        {/* Project Selector (if multiple projects) */}
+        {projects.length > 1 && (
+          <div className="mt-4">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              Target Project
+            </label>
             <select
               value={effectiveProjectId}
-              onChange={(e) => setSelectedId(Number(e.target.value))}
+              onChange={(e) => {
+                const newId = Number(e.target.value)
+                setSelectedId(newId)
+                refreshPendingInvitations(newId)
+              }}
               disabled={isSubmitting}
-              className="flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="flex h-9 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -150,67 +233,219 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
               ))}
             </select>
           </div>
+        )}
 
-          <div>
-            <Input
-              label="Username or Email *"
-              id="invite-username"
-              placeholder="e.g. saroj or developer@example.com"
-              value={usernameOrEmail}
-              onChange={(e) => setUsernameOrEmail(e.target.value)}
-              disabled={isSubmitting}
-              required
-              autoFocus
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Enter an existing username or any email address. If they don&apos;t have an account yet, an invitation link will be sent to their email.
-            </p>
+        {/* Navigation Tabs */}
+        <div className="mt-4 flex border-b border-slate-200 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('invite')
+              setError(null)
+              setSuccess(null)
+            }}
+            className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'invite'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
+            }`}
+          >
+            Invite Member
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('pending')
+              setError(null)
+              setSuccess(null)
+              if (effectiveProjectId) refreshPendingInvitations(effectiveProjectId)
+            }}
+            className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'pending'
+                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
+            }`}
+          >
+            <span>Pending Invitations</span>
+            {pendingInvitations.length > 0 && (
+              <span className="rounded-full bg-amber-100 dark:bg-amber-900/60 px-1.5 py-0.2 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                {pendingInvitations.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Feedback alerts */}
+        {error && (
+          <div role="alert" className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+            <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
+            <div className="flex-1 leading-snug">{error}</div>
           </div>
+        )}
 
-          <div className="space-y-1.5">
-            <label className="block text-sm font-medium text-slate-700">Role</label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setRole('MEMBER')}
-                className={`rounded-lg border p-2.5 text-center text-xs font-semibold transition-all ${
-                  role === 'MEMBER'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                Member (Can view & take tasks)
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('ADMIN')}
-                className={`rounded-lg border p-2.5 text-center text-xs font-semibold transition-all ${
-                  role === 'ADMIN'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                Admin (Can manage project)
-              </button>
+        {success && (
+          <div role="status" className="mt-4 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
+            <div className="flex-1 leading-snug">{success}</div>
+          </div>
+        )}
+
+        {/* TAB 1: INVITE MEMBER FORM */}
+        {activeTab === 'invite' && (
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            <div>
+              <Input
+                label="Username or Email *"
+                id="invite-username"
+                placeholder="e.g. saroj or developer@example.com"
+                value={usernameOrEmail}
+                onChange={(e) => setUsernameOrEmail(e.target.value)}
+                disabled={isSubmitting}
+                required
+                autoFocus
+              />
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                If the email is unregistered, DevTrack will dispatch a 7-day invitation link allowing them to create an account and join automatically.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Role</label>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setRole('MEMBER')}
+                  className={`rounded-lg border p-2.5 text-center text-xs font-semibold transition-all cursor-pointer ${
+                    role === 'MEMBER'
+                      ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-500'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  Member (View & edit tasks)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRole('ADMIN')}
+                  className={`rounded-lg border p-2.5 text-center text-xs font-semibold transition-all cursor-pointer ${
+                    role === 'ADMIN'
+                      ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-500'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  Admin (Manage project & members)
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting || !usernameOrEmail.trim()} className="bg-blue-600 hover:bg-blue-700 text-white cursor-pointer">
+                {isSubmitting ? (
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Sending...
+                  </span>
+                ) : (
+                  'Send Invitation'
+                )}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {/* TAB 2: PENDING INVITATIONS LIST */}
+        {activeTab === 'pending' && (
+          <div className="mt-4 space-y-3">
+            {isLoadingPending ? (
+              <div className="py-8 flex flex-col items-center justify-center space-y-2 text-slate-400">
+                <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+                <span className="text-xs">Loading pending invitations...</span>
+              </div>
+            ) : pendingInvitations.length === 0 ? (
+              <div className="py-10 text-center space-y-2 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
+                <Clock className="h-7 w-7 text-slate-400 mx-auto" />
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                  No pending invitations
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
+                  All invited collaborators have joined or no invitations have been sent yet.
+                </p>
+                <div className="pt-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setActiveTab('invite')}
+                    className="text-xs"
+                  >
+                    Invite Someone Now
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                {pendingInvitations.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="h-8 w-8 shrink-0 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                        <Mail className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate block">
+                          {inv.email}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Role: <strong className="text-slate-700 dark:text-slate-300">{inv.role}</strong> • Expires:{' '}
+                          {new Date(inv.expires_at).toLocaleDateString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                          })}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                      <button
+                        type="button"
+                        onClick={() => handleResend(inv.id, inv.email)}
+                        disabled={resendingId === inv.id}
+                        title="Resend invitation email"
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        {resendingId === inv.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
+                        )}
+                        Resend
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRevoke(inv.id, inv.email)}
+                        disabled={revokingId === inv.id}
+                        title="Revoke invitation"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+              <Button type="button" variant="outline" onClick={handleClose}>
+                Done
+              </Button>
             </div>
           </div>
-
-          <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-            <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isSubmitting || !usernameOrEmail.trim()} className="bg-blue-600 hover:bg-blue-700 text-white">
-              {isSubmitting ? (
-                <span className="flex items-center gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Sending...
-                </span>
-              ) : (
-                'Invite / Add Member'
-              )}
-            </Button>
-          </div>
-        </form>
+        )}
       </div>
     </div>
   )

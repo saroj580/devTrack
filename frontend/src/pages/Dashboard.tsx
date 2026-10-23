@@ -29,6 +29,7 @@ import { tasksApi } from '@/api/tasks'
 import type { NotificationItem, Project, Task } from '@/api/types'
 import { CreateProjectModal } from '@/components/projects/CreateProjectModal'
 import { InviteMemberModal } from '@/components/projects/InviteMemberModal'
+import { ProjectTeamCard } from '@/components/projects/ProjectTeamCard'
 import { CreateTaskModal } from '@/components/tasks/CreateTaskModal'
 import { KanbanBoard } from '@/components/tasks/KanbanBoard'
 import { TaskDetailModal } from '@/components/tasks/TaskDetailModal'
@@ -269,6 +270,37 @@ export function Dashboard() {
 
   const closeConfirmDialog = () => {
     setConfirmDialog((prev) => ({ ...prev, isOpen: false, error: null }))
+  }
+
+  const handleOpenConfirmDialog = (config: {
+    title: string
+    message: React.ReactNode
+    confirmText?: string
+    cancelText?: string
+    onConfirm: () => Promise<void> | void
+  }) => {
+    setConfirmDialog({
+      isOpen: true,
+      title: config.title,
+      message: config.message,
+      confirmText: config.confirmText || 'Confirm',
+      cancelText: config.cancelText || 'Cancel',
+      error: null,
+      isLoading: false,
+      onConfirm: async () => {
+        setConfirmDialog((prev) => ({ ...prev, isLoading: true, error: null }))
+        try {
+          await config.onConfirm()
+          setConfirmDialog((prev) => ({ ...prev, isOpen: false, isLoading: false }))
+        } catch (err) {
+          setConfirmDialog((prev) => ({
+            ...prev,
+            isLoading: false,
+            error: extractErrorMessage(err),
+          }))
+        }
+      },
+    })
   }
 
   const handleDeleteProject = (projectId: number, projectName: string) => {
@@ -1052,57 +1084,54 @@ export function Dashboard() {
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">Project Members & Collaborators</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Manage team access and assign developers to tasks
+                    Manage team access, pending invitations, and assign developers to tasks
                   </p>
                 </div>
                 <Button
                   size="sm"
                   onClick={() => setIsInviteMemberOpen(true)}
                   disabled={projects.length === 0}
-                  className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs"
+                  className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs cursor-pointer"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   Invite Member
                 </Button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {projects.map((p) => (
-                  <Card key={p.id} className="p-6 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-                      <div>
-                        <h4 className="font-bold text-base text-slate-900 dark:text-white">{p.name}</h4>
-                        <p className="text-xs text-slate-400">Created by {p.owner.username}</p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setInviteModalProjectId(p.id)
-                          setIsInviteMemberOpen(true)
-                        }}
-                        className="text-xs gap-1"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        Add Member
-                      </Button>
-                    </div>
-                    <div className="mt-4 space-y-2">
-                      <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs">
-                        <div className="flex items-center gap-2">
-                          <div className="h-6 w-6 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-[10px]">
-                            {p.owner.username.slice(0, 2).toUpperCase()}
-                          </div>
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">{p.owner.username}</span>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold">
-                          OWNER
-                        </span>
-                      </div>
-                    </div>
-                  </Card>
-                ))}
-              </div>
+              {projects.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
+                  <Users className="h-10 w-10 text-slate-400 mx-auto mb-3" />
+                  <h4 className="font-bold text-slate-800 dark:text-slate-200 text-base">No projects created yet</h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
+                    Create your first project to start collaborating and inviting team members.
+                  </p>
+                  <Button size="sm" onClick={() => setIsCreateProjectOpen(true)} className="bg-blue-600 hover:bg-blue-700 text-white text-xs">
+                    Create Project
+                  </Button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {projects.map((p) => (
+                    <ProjectTeamCard
+                      key={p.id}
+                      project={p}
+                      currentUser={user}
+                      onInviteClick={(projId) => {
+                        setInviteModalProjectId(projId)
+                        setIsInviteMemberOpen(true)
+                      }}
+                      onMemberCountChange={(projId, newCount) => {
+                        setProjects((prev) =>
+                          prev.map((proj) =>
+                            proj.id === projId ? { ...proj, members_count: newCount } : proj
+                          )
+                        )
+                      }}
+                      onOpenConfirmDialog={handleOpenConfirmDialog}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

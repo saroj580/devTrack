@@ -1,4 +1,5 @@
 import logging
+import re
 import secrets
 
 from django.conf import settings
@@ -277,6 +278,19 @@ class TaskViewSet(viewsets.ModelViewSet):
         priority_param = self.request.query_params.get('priority')
         if priority_param:
             qs = qs.filter(priority=priority_param)
+
+        search_param = self.request.query_params.get('search', '').strip()
+        if search_param:
+            search_q = Q(title__icontains=search_param) | Q(description__icontains=search_param)
+            # Task keys look like "DT-12"; the number is the task ID
+            key_match = re.fullmatch(r'[A-Za-z0-9]{1,5}-(\d+)', search_param)
+            if key_match:
+                search_q |= Q(id=int(key_match.group(1)))
+            qs = qs.filter(search_q)
+
+        assigned_to_me_param = self.request.query_params.get('assigned_to_me', '').lower()
+        if assigned_to_me_param in ('true', '1'):
+            qs = qs.filter(assignee=user)
 
         is_overdue_param = self.request.query_params.get('is_overdue')
         if is_overdue_param is not None:

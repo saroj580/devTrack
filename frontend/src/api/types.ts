@@ -202,6 +202,25 @@ export interface Task {
   updated_at: string
 }
 
+export type ActivityAction =
+  | 'CREATED'
+  | 'STATUS_CHANGED'
+  | 'PRIORITY_CHANGED'
+  | 'ASSIGNED'
+  | 'DUE_DATE_CHANGED'
+  | 'COMMENTED'
+
+/** One entry in a task's activity / audit timeline. */
+export interface ActivityLogEntry {
+  id: number
+  action: ActivityAction
+  /** null when the acting user's account has since been deleted */
+  actor: User | null
+  old_value: string
+  new_value: string
+  created_at: string
+}
+
 export interface CreateTaskData {
   title: string
   description?: string

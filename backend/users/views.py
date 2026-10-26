@@ -17,6 +17,7 @@ from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
@@ -35,6 +36,9 @@ from .serializers import (
 logger = logging.getLogger(__name__)
 
 User = get_user_model()
+
+# Strict per-IP limit for unauthenticated credential endpoints (see THROTTLE_AUTH_RATE)
+AUTH_THROTTLE_CLASSES = (AnonRateThrottle, ScopedRateThrottle)
 
 
 def mark_email_verified_by_oauth(user):
@@ -389,6 +393,8 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     """
 
     serializer_class = CustomTokenObtainPairSerializer
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
 
 
 class RegisterView(generics.CreateAPIView):
@@ -399,6 +405,8 @@ class RegisterView(generics.CreateAPIView):
 
     permission_classes = (AllowAny,)
     serializer_class = RegisterSerializer
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -476,6 +484,8 @@ class VerifyEmailView(APIView):
     """
 
     permission_classes = (AllowAny,)
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
 
     def post(self, request, *args, **kwargs):
         serializer = VerifyEmailSerializer(data=request.data)
@@ -539,6 +549,8 @@ class ResendVerificationView(APIView):
     """
 
     permission_classes = (AllowAny,)
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
 
     def post(self, request, *args, **kwargs):
         serializer = ResendVerificationSerializer(data=request.data)
@@ -589,6 +601,8 @@ class GoogleAuthView(APIView):
     """
 
     permission_classes = (AllowAny,)
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
     serializer_class = GoogleAuthSerializer
 
     def post(self, request, *args, **kwargs):
@@ -676,6 +690,8 @@ class GitHubAuthView(APIView):
     """
 
     permission_classes = (AllowAny,)
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
     serializer_class = GitHubAuthSerializer
 
     def post(self, request, *args, **kwargs):
@@ -722,7 +738,7 @@ class GitHubAuthUrlView(APIView):
 
     def get(self, request, *args, **kwargs):
         client_id = getattr(settings, 'GITHUB_CLIENT_ID', '').strip()
-        redirect_uri = getattr(settings, 'GITHUB_CALLBACK_URL', 'http://localhost:5173/auth/callback').strip()
+        redirect_uri = (request.query_params.get('redirect_uri') or getattr(settings, 'GITHUB_CALLBACK_URL', 'http://localhost:5173/auth/callback')).strip()
         scope = 'read:user user:email'
 
         auth_url = (

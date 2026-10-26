@@ -7,6 +7,7 @@ import {
   Copy,
   Folder,
   GitBranch,
+  History,
   Loader2,
   MessageSquare,
   Send,
@@ -18,6 +19,7 @@ import { extractErrorMessage } from '@/api/client'
 import { commentsApi } from '@/api/comments'
 import { tasksApi } from '@/api/tasks'
 import type { Comment, Task } from '@/api/types'
+import { ActivityTimeline } from '@/components/tasks/ActivityTimeline'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useAuth } from '@/hooks/useAuth'
@@ -64,6 +66,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [newComment, setNewComment] = useState('')
   const [isPostingComment, setIsPostingComment] = useState(false)
   const [commentError, setCommentError] = useState<string | null>(null)
+  const [detailTab, setDetailTab] = useState<'comments' | 'activity'>('comments')
 
   // Task edit state - derived without cascading effects
   const [selectedStatus, setSelectedStatus] = useState<Task['status'] | null>(null)
@@ -418,15 +421,38 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Comment Thread (Issue #9) */}
+          {/* Comment Thread (Issue #9) & Activity Timeline (Issue #26) */}
           <div className="space-y-3 pt-2">
-            <div className="flex items-center justify-between">
-              <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <MessageSquare className="h-4 w-4" />
-                Discussion ({comments.length})
-              </h4>
+            <div role="tablist" className="flex items-center gap-1 border-b border-slate-100 dark:border-slate-800">
+              {([
+                { id: 'comments', label: `Discussion (${comments.length})`, Icon: MessageSquare },
+                { id: 'activity', label: 'Activity', Icon: History },
+              ] as const).map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={detailTab === id}
+                  onClick={() => setDetailTab(id)}
+                  className={`-mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                    detailTab === id
+                      ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                      : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              ))}
             </div>
 
+            {detailTab === 'activity' ? (
+              <ActivityTimeline
+                taskId={task.id}
+                refreshKey={`${task.updated_at}:${comments.length}`}
+              />
+            ) : (
+            <>
             {commentError && (
               <div className="flex items-center gap-2 p-2.5 text-xs text-red-700 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg">
                 <AlertCircle className="h-4 w-4 shrink-0" />
@@ -510,6 +536,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 Post
               </Button>
             </form>
+            </>
+            )}
           </div>
         </div>
       </div>

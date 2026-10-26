@@ -1,4 +1,4 @@
-import { apiClient } from './client'
+import { apiClient, fetchAllPages } from './client'
 import type {
   CreateProjectData,
   InvitationDetails,
@@ -12,8 +12,7 @@ import type {
 
 export const projectsApi = {
   async getAll(): Promise<Project[]> {
-    const response = await apiClient.get<Project[]>('/api/projects/')
-    return response.data
+    return fetchAllPages<Project>('/api/projects/')
   },
 
   async getById(id: number): Promise<Project> {

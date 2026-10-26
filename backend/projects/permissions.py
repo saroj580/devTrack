@@ -56,7 +56,8 @@ class IsCommentAuthorOrProjectOwner(permissions.BasePermission):
     """
     Object-level permission allowing:
     - Members of the task's project to view comments.
-    - Only comment author or project owner to delete the comment.
+    - Only the comment author to edit the comment.
+    - The comment author or a project owner/admin to delete the comment.
     """
 
     def has_object_permission(self, request: Request, view: APIView, obj: Comment) -> bool:
@@ -72,4 +73,7 @@ class IsCommentAuthorOrProjectOwner(permissions.BasePermission):
         if request.method in permissions.SAFE_METHODS:
             return True
 
-        return obj.author_id == user.id or project.owner_id == user.id
+        # Only the author may edit a comment; owners/admins may moderate by deleting it
+        if request.method == 'DELETE':
+            return obj.author_id == user.id or is_project_admin(project, user)
+        return obj.author_id == user.id

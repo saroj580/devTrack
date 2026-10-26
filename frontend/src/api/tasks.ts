@@ -1,4 +1,4 @@
-import { apiClient } from './client'
+import { apiClient, fetchAllPages } from './client'
 import type { CreateTaskData, Task, UpdateTaskData } from './types'
 
 export const tasksApi = {
@@ -10,8 +10,7 @@ export const tasksApi = {
     status?: string
     priority?: string
   }): Promise<Task[]> {
-    const response = await apiClient.get<Task[]>('/api/tasks/', { params })
-    return response.data
+    return fetchAllPages<Task>('/api/tasks/', params)
   },
 
   /**

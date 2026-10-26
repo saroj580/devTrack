@@ -164,7 +164,7 @@ class TasksAPITests(APITestCase):
         self.authenticate(self.member_token)
         response = self.client.get('/api/tasks/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        task_ids = [t['id'] for t in response.data]
+        task_ids = [t['id'] for t in response.data['results']]
         self.assertIn(task1.id, task_ids)
         self.assertNotIn(task2.id, task_ids)
 
@@ -334,6 +334,22 @@ class TasksAPITests(APITestCase):
 
         res = self.client.get(f'/api/tasks/?project={self.project.id}&is_overdue=true')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
-        returned_ids = [t['id'] for t in res.data]
+        returned_ids = [t['id'] for t in res.data['results']]
         self.assertIn(overdue_task.id, returned_ids)
         self.assertNotIn(future_task.id, returned_ids)
+
+    def test_task_list_is_paginated(self):
+        """List responses are bounded and expose count/next for page iteration."""
+        for i in range(3):
+            Task.objects.create(title=f'Paged task {i}', project=self.project, creator=self.owner)
+
+        self.authenticate(self.member_token)
+        res = self.client.get(f'/api/tasks/?project={self.project.id}&page_size=2')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['count'], 3)
+        self.assertEqual(len(res.data['results']), 2)
+        self.assertIsNotNone(res.data['next'])
+
+        page_two = self.client.get(f'/api/tasks/?project={self.project.id}&page_size=2&page=2')
+        self.assertEqual(len(page_two.data['results']), 1)
+        self.assertIsNone(page_two.data['next'])

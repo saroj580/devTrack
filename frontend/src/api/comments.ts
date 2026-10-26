@@ -1,4 +1,4 @@
-import { apiClient } from './client'
+import { apiClient, fetchAllPages } from './client'
 import type { Comment } from './types'
 
 export const commentsApi = {
@@ -6,10 +6,7 @@ export const commentsApi = {
    * Fetch comments for a specific task.
    */
   async getByTask(taskId: number): Promise<Comment[]> {
-    const response = await apiClient.get<Comment[]>('/api/comments/', {
-      params: { task: taskId },
-    })
-    return response.data
+    return fetchAllPages<Comment>('/api/comments/', { task: taskId })
   },
 
   /**

@@ -32,7 +32,7 @@ describe('Tasks & Comments API Services', () => {
     const result = await tasksApi.getAll({ project: 1, status: 'BACKLOG' })
 
     expect(getSpy).toHaveBeenCalledWith('/api/tasks/', {
-      params: { project: 1, status: 'BACKLOG' },
+      params: { project: 1, status: 'BACKLOG', page: 1 },
     })
     expect(result).toEqual(mockTasks)
   })

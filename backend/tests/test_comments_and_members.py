@@ -138,7 +138,7 @@ class CommentsAndMembersAPITests(APITestCase):
         self.authenticate(self.member_token)
         response = self.client.get(f'/api/comments/?task={self.task.id}')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        comment_ids = [c['id'] for c in response.data]
+        comment_ids = [c['id'] for c in response.data['results']]
         self.assertIn(comment.id, comment_ids)
 
     def test_author_can_delete_comment(self):
@@ -153,3 +153,53 @@ class CommentsAndMembersAPITests(APITestCase):
         response = self.client.delete(f'/api/comments/{comment.id}/')
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Comment.objects.filter(id=comment.id).exists())
+
+    def test_project_owner_cannot_edit_others_comment(self):
+        """Regression: owners may moderate (delete) comments but never rewrite someone else's words."""
+        comment = Comment.objects.create(
+            task=self.task,
+            author=self.member,
+            content='Original wording',
+        )
+
+        self.authenticate(self.owner_token)
+        response = self.client.patch(
+            f'/api/comments/{comment.id}/',
+            {'content': 'Rewritten by owner'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        comment.refresh_from_db()
+        self.assertEqual(comment.content, 'Original wording')
+
+    def test_author_can_edit_own_comment(self):
+        comment = Comment.objects.create(
+            task=self.task,
+            author=self.member,
+            content='Typo hre',
+        )
+
+        self.authenticate(self.member_token)
+        response = self.client.patch(
+            f'/api/comments/{comment.id}/',
+            {'content': 'Typo here'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        comment.refresh_from_db()
+        self.assertEqual(comment.content, 'Typo here')
+
+    def test_project_admin_can_delete_others_comment(self):
+        admin = User.objects.create_user(
+            username='project_admin',
+            email='padmin@example.com',
+            password='Password123!',
+        )
+        ProjectMember.objects.create(project=self.project, user=admin, role=ProjectMember.ROLE_ADMIN)
+        comment = Comment.objects.create(
+            task=self.task,
+            author=self.member,
+            content='Spam',
+        )
+
+        self.authenticate(str(RefreshToken.for_user(admin).access_token))
+        response = self.client.delete(f'/api/comments/{comment.id}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)

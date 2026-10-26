@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Comment, Project, ProjectInvitation, ProjectMember, Task
+from .pagination import StandardResultsPagination
 from .permissions import (
     IsCommentAuthorOrProjectOwner,
     IsProjectMemberForTask,
@@ -74,6 +75,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
     """
 
     serializer_class = ProjectSerializer
+    pagination_class = StandardResultsPagination
     permission_classes = (IsAuthenticated, IsProjectOwnerOrMember)
 
     def get_queryset(self):
@@ -248,6 +250,7 @@ class TaskViewSet(viewsets.ModelViewSet):
     """
 
     serializer_class = TaskSerializer
+    pagination_class = StandardResultsPagination
     permission_classes = (IsAuthenticated, IsProjectMemberForTask)
 
     def get_queryset(self):
@@ -301,6 +304,7 @@ class CommentViewSet(viewsets.ModelViewSet):
     """
 
     serializer_class = CommentSerializer
+    pagination_class = StandardResultsPagination
     permission_classes = (IsAuthenticated, IsCommentAuthorOrProjectOwner)
 
     def get_queryset(self):

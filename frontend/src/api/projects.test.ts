@@ -27,8 +27,38 @@ describe('Projects API Service', () => {
 
     const result = await projectsApi.getAll()
 
-    expect(getSpy).toHaveBeenCalledWith('/api/projects/')
+    expect(getSpy).toHaveBeenCalledWith('/api/projects/', { params: { page: 1 } })
     expect(result).toEqual(mockProjects)
+  })
+
+  it('collects every page of a paginated project list', async () => {
+    const owner = { id: 1, username: 'testuser', email: 'test@example.com' }
+    const makeProject = (id: number) => ({
+      id,
+      name: `Project ${id}`,
+      description: '',
+      owner,
+      members_count: 1,
+      is_owner: true,
+      can_manage: true,
+      created_at: '2026-10-09T10:00:00Z',
+      updated_at: '2026-10-09T10:00:00Z',
+    })
+
+    const getSpy = vi
+      .spyOn(apiClient, 'get')
+      .mockResolvedValueOnce({
+        data: { count: 3, next: 'http://api/projects/?page=2', previous: null, results: [makeProject(1), makeProject(2)] },
+      })
+      .mockResolvedValueOnce({
+        data: { count: 3, next: null, previous: 'http://api/projects/?page=1', results: [makeProject(3)] },
+      })
+
+    const result = await projectsApi.getAll()
+
+    expect(getSpy).toHaveBeenNthCalledWith(1, '/api/projects/', { params: { page: 1 } })
+    expect(getSpy).toHaveBeenNthCalledWith(2, '/api/projects/', { params: { page: 2 } })
+    expect(result.map((p) => p.id)).toEqual([1, 2, 3])
   })
 
   it('creates a project with payload', async () => {

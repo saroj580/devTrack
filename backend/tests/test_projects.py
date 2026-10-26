@@ -80,7 +80,7 @@ class ProjectsAPITests(APITestCase):
         self.authenticate(self.user1_token)
         res1 = self.client.get('/api/projects/')
         self.assertEqual(res1.status_code, status.HTTP_200_OK)
-        project_ids_1 = [p['id'] for p in res1.data]
+        project_ids_1 = [p['id'] for p in res1.data['results']]
         self.assertIn(proj1.id, project_ids_1)
         self.assertEqual(len(project_ids_1), 1)
 
@@ -88,7 +88,7 @@ class ProjectsAPITests(APITestCase):
         self.authenticate(self.user2_token)
         res2 = self.client.get('/api/projects/')
         self.assertEqual(res2.status_code, status.HTTP_200_OK)
-        project_ids_2 = [p['id'] for p in res2.data]
+        project_ids_2 = [p['id'] for p in res2.data['results']]
         self.assertNotIn(proj1.id, project_ids_2)
         self.assertEqual(len(project_ids_2), 1)
 

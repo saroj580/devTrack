@@ -1,5 +1,5 @@
 import { apiClient, fetchAllPages } from './client'
-import type { CreateTaskData, Task, UpdateTaskData } from './types'
+import type { ActivityLogEntry, CreateTaskData, Task, UpdateTaskData } from './types'
 
 export const tasksApi = {
   /**
@@ -35,6 +35,13 @@ export const tasksApi = {
   async update(id: number, data: UpdateTaskData): Promise<Task> {
     const response = await apiClient.patch<Task>(`/api/tasks/${id}/`, data)
     return response.data
+  },
+
+  /**
+   * Fetch a task's activity / audit timeline (newest first).
+   */
+  async getActivity(id: number): Promise<ActivityLogEntry[]> {
+    return fetchAllPages<ActivityLogEntry>(`/api/tasks/${id}/activity/`)
   },
 
   /**

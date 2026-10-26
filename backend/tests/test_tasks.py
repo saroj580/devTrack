@@ -168,6 +168,12 @@ class TasksAPITests(APITestCase):
         self.assertIn(task1.id, task_ids)
         self.assertNotIn(task2.id, task_ids)
 
+    def test_non_numeric_project_filter_returns_400(self):
+        """Regression: a malformed ?project= filter must not raise a 500."""
+        self.authenticate(self.member_token)
+        response = self.client.get('/api/tasks/?project=abc')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_user_cannot_retrieve_task_in_inaccessible_project(self):
         """Verify accessing a task from an inaccessible project returns 404."""
         outsider_project = Project.objects.create(

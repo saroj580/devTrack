@@ -1,5 +1,5 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
-import type { ApiErrorResponse, TokenRefreshResponse } from './types'
+import type { ApiErrorResponse, PaginatedResponse, TokenRefreshResponse } from './types'
 
 export const ACCESS_TOKEN_KEY = 'devtrack_access_token'
 export const REFRESH_TOKEN_KEY = 'devtrack_refresh_token'
@@ -118,6 +118,30 @@ apiClient.interceptors.response.use(
     return Promise.reject(error)
   }
 )
+
+/**
+ * Fetches every page of a paginated list endpoint and returns the combined results.
+ * Also accepts plain array responses from endpoints that are not paginated.
+ */
+export async function fetchAllPages<T>(
+  url: string,
+  params?: Record<string, string | number | undefined>
+): Promise<T[]> {
+  const results: T[] = []
+  for (let page = 1; ; page += 1) {
+    const response = await apiClient.get<PaginatedResponse<T> | T[]>(url, {
+      params: { ...params, page },
+    })
+    const data = response.data
+    if (Array.isArray(data)) {
+      return data
+    }
+    results.push(...data.results)
+    if (!data.next) {
+      return results
+    }
+  }
+}
 
 export function clearAuthStorage(): void {
   localStorage.removeItem(ACCESS_TOKEN_KEY)

@@ -5,6 +5,7 @@ import { extractErrorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { useAuth } from '@/hooks/useAuth'
+import { consumePostLoginRedirect } from '@/utils/redirect'
 
 export default function OAuthCallback() {
   const [searchParams] = useSearchParams()
@@ -52,8 +53,9 @@ export default function OAuthCallback() {
         }
         if (isMounted) {
           setStatus('success')
+          const redirectTo = consumePostLoginRedirect() || '/dashboard'
           setTimeout(() => {
-            navigate('/dashboard', { replace: true })
+            navigate(redirectTo, { replace: true })
           }, 800)
         }
       } catch (err) {

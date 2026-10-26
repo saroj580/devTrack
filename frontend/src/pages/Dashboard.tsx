@@ -830,12 +830,12 @@ export function Dashboard() {
                           <div className="flex items-center gap-2">
                             <span
                               className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                project.is_owner
+                                project.can_manage
                                   ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800'
                                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
                               }`}
                             >
-                              {project.is_owner ? 'Owner' : 'Member'}
+                              {project.is_owner ? 'Owner' : project.can_manage ? 'Admin' : 'Member'}
                             </span>
 
                             {project.is_owner && (

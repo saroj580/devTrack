@@ -15,10 +15,12 @@ import {
   LogOut,
   Moon,
   Plus,
+  Search,
   Settings,
   Sun,
   Trash2,
   TrendingUp,
+  UserCheck,
   UserPlus,
   Users,
   X,
@@ -37,6 +39,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useAuth } from '@/hooks/useAuth'
+import { filterTasks } from '@/utils/taskFilters'
 
 type DashboardTab = 'overview' | 'projects' | 'tasks' | 'team' | 'settings'
 
@@ -64,6 +67,8 @@ export function Dashboard() {
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board')
   const [selectedProjectFilter, setSelectedProjectFilter] = useState<number | 'ALL'>('ALL')
   const [taskFilterStatus, setTaskFilterStatus] = useState<string>('ALL')
+  const [taskSearch, setTaskSearch] = useState('')
+  const [showMyTasks, setShowMyTasks] = useState(false)
 
   // Action loading states
   const [deletingProjectId, setDeletingProjectId] = useState<number | null>(null)
@@ -397,16 +402,17 @@ export function Dashboard() {
     setTasks((prev) => prev.filter((t) => t.id !== taskId))
   }
 
-  const filteredTasks = useMemo(() => {
-    let result = tasks
-    if (selectedProjectFilter !== 'ALL') {
-      result = result.filter((t) => t.project.id === selectedProjectFilter)
-    }
-    if (taskFilterStatus !== 'ALL') {
-      result = result.filter((t) => t.status === taskFilterStatus)
-    }
-    return result
-  }, [tasks, selectedProjectFilter, taskFilterStatus])
+  const filteredTasks = useMemo(
+    () =>
+      filterTasks(tasks, {
+        projectId: selectedProjectFilter,
+        status: taskFilterStatus,
+        search: taskSearch,
+        assigneeId: showMyTasks ? user?.id ?? null : null,
+      }),
+    [tasks, selectedProjectFilter, taskFilterStatus, taskSearch, showMyTasks, user]
+  )
+  const hasActiveTaskFilters = taskSearch.trim() !== '' || showMyTasks
 
   const username = user?.username || 'Developer'
   const initials = username.slice(0, 2).toUpperCase()
@@ -899,6 +905,44 @@ export function Dashboard() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* Real-time task search (title, description or key like DT-12) */}
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      value={taskSearch}
+                      onChange={(e) => setTaskSearch(e.target.value)}
+                      placeholder="Search tasks or DT-12..."
+                      aria-label="Search tasks"
+                      className="h-8 w-48 sm:w-56 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-8 pr-7 text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30"
+                    />
+                    {taskSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setTaskSearch('')}
+                        aria-label="Clear search"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* "My Tasks" quick toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setShowMyTasks((prev) => !prev)}
+                    aria-pressed={showMyTasks}
+                    className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      showMyTasks
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <UserCheck className="h-3.5 w-3.5" />
+                    My Tasks
+                  </button>
+
                   {/* Project Selector Filter */}
                   <select
                     value={selectedProjectFilter}
@@ -990,7 +1034,9 @@ export function Dashboard() {
                       <CheckSquare className="mx-auto h-12 w-12 text-slate-300 dark:text-slate-600 mb-3" />
                       <h4 className="text-base font-bold text-slate-900 dark:text-white">No tasks found</h4>
                       <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        No tasks match the selected filter. Click &quot;Add Task&quot; to create one.
+                        {hasActiveTaskFilters
+                          ? 'No tasks match your search or "My Tasks" filter.'
+                          : 'No tasks match the selected filter. Click "Add Task" to create one.'}
                       </p>
                     </div>
                   ) : (

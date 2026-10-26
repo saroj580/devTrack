@@ -51,18 +51,19 @@ def test_project(db, owner_user):
 
 @pytest.mark.django_db
 def test_invite_existing_user(api_client, owner_user, existing_user, test_project):
-    """Inviting an existing user adds them immediately and sends an email notification."""
+    """Inviting an existing user sends an invitation they must accept before joining."""
     api_client.force_authenticate(user=owner_user)
     response = api_client.post(
         f'/api/projects/{test_project.id}/members/',
-        {'username_or_email': existing_user.email, 'role': 'MEMBER'},
+        {'username_or_email': existing_user.username, 'role': 'MEMBER'},
     )
     assert response.status_code == status.HTTP_201_CREATED
     data = response.json()
-    assert data['status'] == 'added'
-    assert test_project.memberships.filter(user=existing_user).exists()
+    assert data['status'] == 'invited'
+    assert data['email'] == existing_user.email
+    assert not test_project.memberships.filter(user=existing_user).exists()
     assert len(mail.outbox) == 1
-    assert 'You were added to Alpha Project' in mail.outbox[0].subject
+    assert "You've been invited to join Alpha Project" in mail.outbox[0].subject
     assert existing_user.email in mail.outbox[0].to
 
 
@@ -222,3 +223,143 @@ def test_list_resend_and_revoke_invitations(api_client, owner_user, test_project
     assert revoke_res.status_code == status.HTTP_204_NO_CONTENT
     invite.refresh_from_db()
     assert invite.status == ProjectInvitation.STATUS_REVOKED
+
+
+@pytest.fixture
+def admin_user(db, test_project):
+    admin = User.objects.create_user(
+        username='projectadmin',
+        email='admin@example.com',
+        password='Password123!',
+        is_email_verified=True,
+    )
+    ProjectMember.objects.create(project=test_project, user=admin, role=ProjectMember.ROLE_ADMIN)
+    return admin
+
+
+@pytest.mark.django_db
+def test_admin_can_invite_resend_and_revoke(api_client, admin_user, test_project):
+    """Admins have the same invitation rights as the owner."""
+    api_client.force_authenticate(user=admin_user)
+    res = api_client.post(
+        f'/api/projects/{test_project.id}/members/',
+        {'username_or_email': 'teammate@example.com'},
+    )
+    assert res.status_code == status.HTTP_201_CREATED
+    invite_id = res.json()['id']
+
+    resend = api_client.post(f'/api/projects/{test_project.id}/invitations/{invite_id}/resend/')
+    assert resend.status_code == status.HTTP_200_OK
+
+    revoke = api_client.delete(f'/api/projects/{test_project.id}/invitations/{invite_id}/')
+    assert revoke.status_code == status.HTTP_204_NO_CONTENT
+
+
+@pytest.mark.django_db
+def test_admin_can_update_project_and_remove_members(api_client, admin_user, existing_user, test_project):
+    ProjectMember.objects.create(project=test_project, user=existing_user)
+    api_client.force_authenticate(user=admin_user)
+
+    update = api_client.patch(f'/api/projects/{test_project.id}/', {'name': 'Renamed'}, format='json')
+    assert update.status_code == status.HTTP_200_OK
+    assert update.json()['can_manage'] is True
+
+    remove = api_client.delete(f'/api/projects/{test_project.id}/members/{existing_user.id}/')
+    assert remove.status_code == status.HTTP_204_NO_CONTENT
+
+
+@pytest.mark.django_db
+def test_admin_cannot_delete_project_or_remove_owner(api_client, admin_user, owner_user, test_project):
+    api_client.force_authenticate(user=admin_user)
+
+    delete = api_client.delete(f'/api/projects/{test_project.id}/')
+    assert delete.status_code == status.HTTP_403_FORBIDDEN
+
+    remove_owner = api_client.delete(f'/api/projects/{test_project.id}/members/{owner_user.id}/')
+    assert remove_owner.status_code == status.HTTP_400_BAD_REQUEST
+    assert Project.objects.filter(id=test_project.id).exists()
+
+
+@pytest.mark.django_db
+def test_regular_member_cannot_manage_project(api_client, existing_user, test_project):
+    ProjectMember.objects.create(project=test_project, user=existing_user)
+    api_client.force_authenticate(user=existing_user)
+
+    update = api_client.patch(f'/api/projects/{test_project.id}/', {'name': 'Hijacked'}, format='json')
+    assert update.status_code == status.HTTP_403_FORBIDDEN
+    detail = api_client.get(f'/api/projects/{test_project.id}/')
+    assert detail.json()['can_manage'] is False
+
+
+@pytest.mark.django_db
+def test_accept_invitation_rejects_different_account(api_client, owner_user, existing_user, test_project):
+    """Regression: an invite token cannot be redeemed by an account with a different email."""
+    invite = ProjectInvitation.create_or_refresh(
+        project=test_project,
+        inviter=owner_user,
+        email='someone-else@example.com',
+        role='ADMIN',
+    )
+    api_client.force_authenticate(user=existing_user)
+
+    res = api_client.post('/api/projects/invitations/accept/', {'token': invite.token})
+
+    assert res.status_code == status.HTTP_403_FORBIDDEN
+    assert not test_project.memberships.filter(user=existing_user).exists()
+    invite.refresh_from_db()
+    assert invite.status == ProjectInvitation.STATUS_PENDING
+
+
+@pytest.mark.django_db
+def test_accept_member_invitation_does_not_demote_admin(api_client, owner_user, admin_user, test_project):
+    invite = ProjectInvitation.create_or_refresh(
+        project=test_project,
+        inviter=owner_user,
+        email=admin_user.email,
+        role='MEMBER',
+    )
+    api_client.force_authenticate(user=admin_user)
+
+    res = api_client.post('/api/projects/invitations/accept/', {'token': invite.token})
+
+    assert res.status_code == status.HTTP_200_OK
+    assert test_project.memberships.get(user=admin_user).role == ProjectMember.ROLE_ADMIN
+
+
+@pytest.mark.django_db
+def test_resend_does_not_revive_accepted_invitation(api_client, owner_user, test_project):
+    invite = ProjectInvitation.create_or_refresh(
+        project=test_project,
+        inviter=owner_user,
+        email='done@example.com',
+        role='MEMBER',
+    )
+    invite.status = ProjectInvitation.STATUS_ACCEPTED
+    invite.save()
+    api_client.force_authenticate(user=owner_user)
+
+    res = api_client.post(f'/api/projects/{test_project.id}/invitations/{invite.id}/resend/')
+
+    assert res.status_code == status.HTTP_400_BAD_REQUEST
+    invite.refresh_from_db()
+    assert invite.status == ProjectInvitation.STATUS_ACCEPTED
+
+
+@pytest.mark.django_db
+def test_removing_member_unassigns_their_tasks(api_client, owner_user, existing_user, test_project):
+    from projects.models import Task
+
+    ProjectMember.objects.create(project=test_project, user=existing_user)
+    task = Task.objects.create(
+        title='Assigned work',
+        project=test_project,
+        creator=owner_user,
+        assignee=existing_user,
+    )
+    api_client.force_authenticate(user=owner_user)
+
+    res = api_client.delete(f'/api/projects/{test_project.id}/members/{existing_user.id}/')
+
+    assert res.status_code == status.HTTP_204_NO_CONTENT
+    task.refresh_from_db()
+    assert task.assignee is None

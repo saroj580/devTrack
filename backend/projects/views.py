@@ -10,6 +10,7 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -19,6 +20,7 @@ from .permissions import (
     IsCommentAuthorOrProjectOwner,
     IsProjectMemberForTask,
     IsProjectOwnerOrMember,
+    is_project_admin,
 )
 from .serializers import (
     AcceptInvitationSerializer,
@@ -65,31 +67,6 @@ def send_invitation_email(invitation: ProjectInvitation) -> None:
         logger.warning('Failed to send project invitation email to %s: %s', invitation.email, exc)
 
 
-def send_added_to_project_email(project: Project, inviter, user) -> None:
-    """Send a notification email to an existing user added to a project."""
-    frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
-    project_url = f'{frontend_url}/projects/{project.id}'
-    subject = f"[DevTrack] You were added to {project.name}"
-    message = (
-        f"Hello {user.username},\n\n"
-        f"{inviter.username} added you to the project \"{project.name}\" on DevTrack.\n\n"
-        f"You can view the project and your assigned tasks here:\n"
-        f"{project_url}\n\n"
-        f"Happy collaborating!\n"
-        f"The DevTrack Team\n"
-    )
-    try:
-        send_mail(
-            subject=subject,
-            message=message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            fail_silently=False,
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning('Failed to send project addition email to %s: %s', user.email, exc)
-
-
 class ProjectViewSet(viewsets.ModelViewSet):
     """
     ModelViewSet providing full CRUD operations for Projects,
@@ -107,7 +84,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         return (
             Project.objects.filter(Q(owner=user) | Q(members=user))
             .select_related('owner')
-            .prefetch_related('members')
+            .prefetch_related('members', 'memberships')
             .distinct()
         )
 
@@ -129,17 +106,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
             memberships = project.memberships.select_related('user').all()
             return Response(ProjectMemberSerializer(memberships, many=True).data)
 
-        # POST: Add or invite member
-        is_admin_or_owner = (
-            project.owner_id == request.user.id
-            or project.memberships.filter(user=request.user, role=ProjectMember.ROLE_ADMIN).exists()
-        )
-        if not is_admin_or_owner:
-            return Response(
-                {'detail': 'Only the project owner or admins can invite or add members.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
+        # POST: Invite member (owner/admin access enforced by IsProjectOwnerOrMember)
         serializer = InviteMemberSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -150,43 +117,33 @@ class ProjectViewSet(viewsets.ModelViewSet):
             Q(username__iexact=target) | Q(email__iexact=target)
         ).first()
 
-        # Case 1: Target user exists in DevTrack
+        # Case 1: Target user exists — they still receive an invitation and must accept it
         if target_user:
             if project.memberships.filter(user=target_user).exists():
                 return Response(
                     {'detail': f'{target_user.username} is already a member of this project.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-
-            membership = ProjectMember.objects.create(
-                project=project,
-                user=target_user,
-                role=role,
-            )
-            # Dispatch notification email to the existing user
-            send_added_to_project_email(project, request.user, target_user)
-
-            data = ProjectMemberSerializer(membership).data
-            data['status'] = 'added'
-            data['message'] = f'Successfully added {target_user.username} to {project.name}.'
-            return Response(data, status=status.HTTP_201_CREATED)
+            invite_email = target_user.email
 
         # Case 2: Target is not an existing user — validate email format and send invite
-        try:
-            validate_email(target)
-        except ValidationError:
-            return Response(
-                {
-                    'detail': f'No registered user found with username "{target}". '
-                    f'To invite someone who has not yet joined DevTrack, please provide a valid email address.'
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        else:
+            try:
+                validate_email(target)
+            except ValidationError:
+                return Response(
+                    {
+                        'detail': f'No registered user found with username "{target}". '
+                        f'To invite someone who has not yet joined DevTrack, please provide a valid email address.'
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            invite_email = target
 
         invitation = ProjectInvitation.create_or_refresh(
             project=project,
             inviter=request.user,
-            email=target,
+            email=invite_email,
             role=role,
         )
         send_invitation_email(invitation)
@@ -207,11 +164,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
     def invitations(self, request, pk=None):
         """List active pending invitations for this project."""
         project = self.get_object()
-        is_admin_or_owner = (
-            project.owner_id == request.user.id
-            or project.memberships.filter(user=request.user, role=ProjectMember.ROLE_ADMIN).exists()
-        )
-        if not is_admin_or_owner:
+        if not is_project_admin(project, request.user):
             return Response(
                 {'detail': 'Only project owners and admins can view invitations.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -226,20 +179,20 @@ class ProjectViewSet(viewsets.ModelViewSet):
     def resend_invitation(self, request, pk=None, invitation_id=None):
         """Resend an active project invitation email."""
         project = self.get_object()
-        if project.owner_id != request.user.id:
-            return Response(
-                {'detail': 'Only the project owner can resend invitations.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
         invite = project.invitations.filter(id=invitation_id).first()
         if not invite:
             return Response(
                 {'detail': 'Invitation not found.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        # Accepted or revoked invitations must not be revived
+        if invite.status != ProjectInvitation.STATUS_PENDING:
+            return Response(
+                {'detail': f'This invitation is {invite.status.lower()} and cannot be resent.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         invite.token = secrets.token_urlsafe(32)
         invite.expires_at = timezone.now() + timezone.timedelta(days=7)
-        invite.status = ProjectInvitation.STATUS_PENDING
         invite.save()
         send_invitation_email(invite)
         return Response({'detail': f'Invitation email resent to {invite.email}.'})
@@ -248,16 +201,16 @@ class ProjectViewSet(viewsets.ModelViewSet):
     def revoke_invitation(self, request, pk=None, invitation_id=None):
         """Revoke a pending project invitation."""
         project = self.get_object()
-        if project.owner_id != request.user.id:
-            return Response(
-                {'detail': 'Only the project owner can revoke invitations.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
         invite = project.invitations.filter(id=invitation_id).first()
         if not invite:
             return Response(
                 {'detail': 'Invitation not found.'},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+        if invite.status != ProjectInvitation.STATUS_PENDING:
+            return Response(
+                {'detail': f'This invitation is {invite.status.lower()} and cannot be revoked.'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
         invite.status = ProjectInvitation.STATUS_REVOKED
         invite.save()
@@ -267,12 +220,6 @@ class ProjectViewSet(viewsets.ModelViewSet):
     def remove_member(self, request, pk=None, user_id=None):
         """Remove a member from the project."""
         project = self.get_object()
-
-        if project.owner_id != request.user.id:
-            return Response(
-                {'detail': 'Only the project owner can remove members.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
 
         if int(user_id) == project.owner_id:
             return Response(
@@ -288,6 +235,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
             )
 
         membership.delete()
+        # Tasks may only be assigned to project members
+        project.tasks.filter(assignee_id=user_id).update(assignee=None)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -314,6 +263,8 @@ class TaskViewSet(viewsets.ModelViewSet):
 
         project_id = self.request.query_params.get('project')
         if project_id:
+            if not project_id.isdigit():
+                raise DRFValidationError({'project': 'Project filter must be a numeric ID.'})
             qs = qs.filter(project_id=project_id)
 
         status_param = self.request.query_params.get('status')
@@ -449,15 +400,22 @@ class AcceptInvitationView(APIView):
         project = invitation.project
         user = request.user
 
-        # Create or update membership
+        # The token is only usable by the account it was sent to
+        if invitation.email.lower() != user.email.lower():
+            return Response(
+                {'detail': 'This invitation was sent to a different email address.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         membership, created = ProjectMember.objects.get_or_create(
             project=project,
             user=user,
             defaults={'role': invitation.role},
         )
-        if not created and membership.role != invitation.role:
-            membership.role = invitation.role
-            membership.save()
+        # Accepting an invite may promote an existing member but never demote an admin
+        if not created and invitation.role == ProjectMember.ROLE_ADMIN and membership.role != ProjectMember.ROLE_ADMIN:
+            membership.role = ProjectMember.ROLE_ADMIN
+            membership.save(update_fields=['role'])
 
         invitation.status = ProjectInvitation.STATUS_ACCEPTED
         invitation.save()

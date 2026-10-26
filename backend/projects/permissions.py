@@ -2,14 +2,23 @@ from rest_framework import permissions
 from rest_framework.request import Request
 from rest_framework.views import APIView
 
-from .models import Comment, Project, Task
+from .models import Comment, Project, ProjectMember, Task
+
+
+def is_project_admin(project: Project, user) -> bool:
+    """True if the user owns the project or holds the ADMIN role in it."""
+    return (
+        project.owner_id == user.id
+        or project.memberships.filter(user=user, role=ProjectMember.ROLE_ADMIN).exists()
+    )
 
 
 class IsProjectOwnerOrMember(permissions.BasePermission):
     """
     Object-level permission allowing:
     - Owners & Members to view/retrieve project details.
-    - Only project owners to update or delete the project.
+    - Owners & Admins to update the project and manage members/invitations.
+    - Only project owners to delete the project.
     """
 
     def has_object_permission(self, request: Request, view: APIView, obj: Project) -> bool:
@@ -21,8 +30,11 @@ class IsProjectOwnerOrMember(permissions.BasePermission):
         if request.method in permissions.SAFE_METHODS:
             return obj.owner_id == user.id or obj.members.filter(id=user.id).exists()
 
-        # Write/Update/Delete permissions are restricted to the owner
-        return obj.owner_id == user.id
+        # Deleting the whole project is reserved for the owner
+        if getattr(view, 'action', None) == 'destroy':
+            return obj.owner_id == user.id
+
+        return is_project_admin(obj, user)
 
 
 class IsProjectMemberForTask(permissions.BasePermission):

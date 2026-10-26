@@ -54,27 +54,31 @@ class CommentsAndMembersAPITests(APITestCase):
     # --- MEMBER INVITATION TESTS ---
 
     def test_owner_can_invite_member_by_username(self):
-        """Verify project owner can add a member by username."""
+        """Verify inviting an existing user by username sends an invitation to their email."""
         self.authenticate(self.owner_token)
         response = self.client.post(
             f'/api/projects/{self.project.id}/members/',
             {'username_or_email': self.outsider.username, 'role': 'MEMBER'},
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertTrue(
+        self.assertEqual(response.data['status'], 'invited')
+        self.assertEqual(response.data['email'], self.outsider.email)
+        # Membership is only created once the invitee accepts
+        self.assertFalse(
             self.project.memberships.filter(user=self.outsider).exists()
         )
 
     def test_owner_can_invite_member_by_email(self):
-        """Verify project owner can add a member by email."""
+        """Verify inviting an existing user by email records the requested role on the invitation."""
         self.authenticate(self.owner_token)
         response = self.client.post(
             f'/api/projects/{self.project.id}/members/',
             {'username_or_email': self.outsider.email, 'role': 'ADMIN'},
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        membership = self.project.memberships.get(user=self.outsider)
-        self.assertEqual(membership.role, 'ADMIN')
+        invitation = self.project.invitations.get(email=self.outsider.email)
+        self.assertEqual(invitation.role, 'ADMIN')
+        self.assertEqual(invitation.status, 'PENDING')
 
     def test_non_owner_cannot_invite_members(self):
         """Verify regular members or outsiders cannot invite members."""

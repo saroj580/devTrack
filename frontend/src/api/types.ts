@@ -111,6 +111,7 @@ export interface Project {
   owner: User
   members_count: number
   is_owner: boolean
+  can_manage: boolean
   created_at: string
   updated_at: string
 }

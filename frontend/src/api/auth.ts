@@ -48,8 +48,11 @@ export const authApi = {
     return response.data
   },
 
-  async getGoogleAuthUrl(): Promise<{ url: string; client_id: string; redirect_uri?: string }> {
-    const response = await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>('/api/auth/google/url/')
+  async getGoogleAuthUrl(redirectUri?: string): Promise<{ url: string; client_id: string; redirect_uri?: string }> {
+    const url = '/api/auth/google/url/'
+    const response = redirectUri
+      ? await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>(url, { params: { redirect_uri: redirectUri } })
+      : await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>(url)
     return response.data
   },
 
@@ -58,8 +61,11 @@ export const authApi = {
     return response.data
   },
 
-  async getGitHubAuthUrl(): Promise<{ url: string; client_id: string; redirect_uri?: string }> {
-    const response = await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>('/api/auth/github/url/')
+  async getGitHubAuthUrl(redirectUri?: string): Promise<{ url: string; client_id: string; redirect_uri?: string }> {
+    const url = '/api/auth/github/url/'
+    const response = redirectUri
+      ? await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>(url, { params: { redirect_uri: redirectUri } })
+      : await apiClient.get<{ url: string; client_id: string; redirect_uri?: string }>(url)
     return response.data
   },
 }

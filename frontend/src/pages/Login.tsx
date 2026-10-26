@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { extractErrorMessage } from '@/api/client'
 import { GitHubLoginButton } from '@/components/auth/GitHubLoginButton'
@@ -8,10 +8,19 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { useAuth } from '@/hooks/useAuth'
+import { getSafeRedirect, rememberPostLoginRedirect } from '@/utils/redirect'
 
 export default function Login() {
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams] = useSearchParams()
+
+  // Honour ?redirect= (e.g. from AcceptInvite) or the route ProtectedRoute bounced us from
+  const fromState = (location.state as { from?: { pathname: string; search?: string } } | null)?.from
+  const redirectTo =
+    getSafeRedirect(searchParams.get('redirect')) ||
+    (fromState ? `${fromState.pathname}${fromState.search || ''}` : null) ||
+    '/dashboard'
   const { login, isAuthenticated } = useAuth()
 
   const [username, setUsername] = useState('')
@@ -21,12 +30,17 @@ export default function Login() {
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Redirect if already authenticated
+  // Redirect once authenticated (covers both an existing session and a fresh login)
   React.useEffect(() => {
     if (isAuthenticated) {
-      navigate('/dashboard', { replace: true })
+      navigate(redirectTo, { replace: true })
     }
-  }, [isAuthenticated, navigate])
+  }, [isAuthenticated, navigate, redirectTo])
+
+  // Keep the redirect across Google/GitHub OAuth round-trips
+  React.useEffect(() => {
+    rememberPostLoginRedirect(redirectTo === '/dashboard' ? null : redirectTo)
+  }, [redirectTo])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -45,9 +59,8 @@ export default function Login() {
 
     setIsSubmitting(true)
     try {
+      // Navigation happens in the isAuthenticated effect above
       await login({ username: username.trim(), password })
-      const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/dashboard'
-      navigate(from, { replace: true })
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { needs_verification?: boolean; email?: string; detail?: string } } }
       if (axiosErr?.response?.data?.needs_verification) {
@@ -188,7 +201,10 @@ export default function Login() {
 
             {/* OAuth Providers */}
             <div className="space-y-3">
-              <GoogleLoginButton text="continue_with" />
+              <GoogleLoginButton
+                text="continue_with"
+                onSuccess={() => navigate(redirectTo, { replace: true })}
+              />
               <GitHubLoginButton text="continue_with" />
             </div>
 

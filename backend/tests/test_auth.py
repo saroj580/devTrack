@@ -279,6 +279,20 @@ class AuthAPITests(TestCase):
         self.assertFalse(eve.is_email_verified)
         self.assertFalse(project.memberships.filter(user=eve).exists())
 
+    def test_login_endpoint_is_rate_limited(self):
+        """Repeated login attempts from one client are throttled with 429."""
+        from rest_framework.settings import api_settings
+
+        limit = int(api_settings.DEFAULT_THROTTLE_RATES['auth'].split('/')[0])
+        payload = {'username': self.user_data['username'], 'password': 'wrong-password'}
+
+        for _ in range(limit):
+            response = self.client.post(self.token_url, payload, format='json')
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        response = self.client.post(self.token_url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
     def test_resend_verification_cooldown(self):
         """Verify that resending verification codes enforces a 60-second cooldown."""
         pending_user = User.objects.create_user(

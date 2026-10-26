@@ -194,6 +194,91 @@ class AuthAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('detail', response.data)
 
+    def test_verify_email_does_not_issue_tokens_for_verified_account(self):
+        """Regression: an arbitrary code must never return tokens for an already-verified user."""
+        response = self.client.post(
+            self.verify_url,
+            {'email': self.user.email, 'code': '000000'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotIn('access', response.data)
+        self.assertNotIn('refresh', response.data)
+
+    def test_verify_email_unknown_email_matches_invalid_code_response(self):
+        """Unknown emails return the same 400 as wrong codes to avoid account enumeration."""
+        response = self.client.post(
+            self.verify_url,
+            {'email': 'nobody@devtrack.io', 'code': '123456'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_verify_email_code_burned_after_max_failed_attempts(self):
+        """After too many wrong guesses the code is invalidated, even if the correct one follows."""
+        pending_user = User.objects.create_user(
+            username='bruteuser',
+            email='brute@devtrack.io',
+            password='TestPassword123!',
+            is_email_verified=False,
+        )
+        code_obj = EmailVerificationCode.generate_code(pending_user)
+        wrong_code = '100000' if code_obj.code != '100000' else '100001'
+
+        for _ in range(EmailVerificationCode.MAX_FAILED_ATTEMPTS):
+            self.client.post(
+                self.verify_url,
+                {'email': pending_user.email, 'code': wrong_code},
+                format='json',
+            )
+
+        response = self.client.post(
+            self.verify_url,
+            {'email': pending_user.email, 'code': code_obj.code},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        pending_user.refresh_from_db()
+        self.assertFalse(pending_user.is_email_verified)
+
+    def test_register_with_invite_token_for_different_email_requires_verification(self):
+        """Regression: an invite token only skips verification for the invited email address."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from projects.models import Project, ProjectInvitation
+
+        project = Project.objects.create(name='Invite Project', owner=self.user)
+        ProjectInvitation.objects.create(
+            project=project,
+            inviter=self.user,
+            email='invited@devtrack.io',
+            token='invite-token-123',
+            expires_at=timezone.now() + timedelta(days=1),
+        )
+
+        response = self.client.post(
+            self.register_url,
+            {
+                'username': 'eve',
+                'email': 'eve@devtrack.io',
+                'password': 'SuperSecret123!',
+                'invite_token': 'invite-token-123',
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data['needs_verification'])
+        self.assertNotIn('access', response.data)
+        eve = User.objects.get(username='eve')
+        self.assertFalse(eve.is_email_verified)
+        self.assertFalse(project.memberships.filter(user=eve).exists())
+
     def test_resend_verification_cooldown(self):
         """Verify that resending verification codes enforces a 60-second cooldown."""
         pending_user = User.objects.create_user(

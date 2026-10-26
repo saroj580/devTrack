@@ -353,3 +353,65 @@ class TasksAPITests(APITestCase):
         page_two = self.client.get(f'/api/tasks/?project={self.project.id}&page_size=2&page=2')
         self.assertEqual(len(page_two.data['results']), 1)
         self.assertIsNone(page_two.data['next'])
+
+    def test_search_matches_title_and_description_case_insensitively(self):
+        login_bug = Task.objects.create(title='Fix Login redirect', project=self.project, creator=self.owner)
+        oauth_task = Task.objects.create(
+            title='Polish auth',
+            description='Handle the OAuth LOGIN callback',
+            project=self.project,
+            creator=self.owner,
+        )
+        unrelated = Task.objects.create(title='Write docs', project=self.project, creator=self.owner)
+
+        self.authenticate(self.member_token)
+        res = self.client.get('/api/tasks/?search=login')
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        returned_ids = {t['id'] for t in res.data['results']}
+        self.assertEqual(returned_ids, {login_bug.id, oauth_task.id})
+        self.assertNotIn(unrelated.id, returned_ids)
+
+    def test_search_matches_task_key(self):
+        target = Task.objects.create(title='Keyed task', project=self.project, creator=self.owner)
+        Task.objects.create(title='Other task', project=self.project, creator=self.owner)
+
+        self.authenticate(self.member_token)
+        res = self.client.get(f'/api/tasks/?search={target.task_key}')
+
+        returned_ids = [t['id'] for t in res.data['results']]
+        self.assertEqual(returned_ids, [target.id])
+
+    def test_search_never_leaks_tasks_from_inaccessible_projects(self):
+        outsider_project = Project.objects.create(name='Secret', owner=self.outsider)
+        Task.objects.create(title='Secret login work', project=outsider_project, creator=self.outsider)
+
+        self.authenticate(self.member_token)
+        res = self.client.get('/api/tasks/?search=login')
+
+        self.assertEqual(res.data['count'], 0)
+
+    def test_assigned_to_me_filter(self):
+        mine = Task.objects.create(
+            title='Mine', project=self.project, creator=self.owner, assignee=self.member,
+        )
+        Task.objects.create(title="Owner's", project=self.project, creator=self.owner, assignee=self.owner)
+        Task.objects.create(title='Unassigned', project=self.project, creator=self.owner)
+
+        self.authenticate(self.member_token)
+        res = self.client.get('/api/tasks/?assigned_to_me=true')
+
+        returned_ids = [t['id'] for t in res.data['results']]
+        self.assertEqual(returned_ids, [mine.id])
+
+    def test_search_and_assigned_to_me_combine(self):
+        match = Task.objects.create(
+            title='API pagination', project=self.project, creator=self.owner, assignee=self.member,
+        )
+        Task.objects.create(title='API docs', project=self.project, creator=self.owner, assignee=self.owner)
+
+        self.authenticate(self.member_token)
+        res = self.client.get('/api/tasks/?search=api&assigned_to_me=true')
+
+        returned_ids = [t['id'] for t in res.data['results']]
+        self.assertEqual(returned_ids, [match.id])

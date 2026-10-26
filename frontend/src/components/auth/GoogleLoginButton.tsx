@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, Loader2 } from 'lucide-react'
+import { authApi } from '@/api/auth'
 import { extractErrorMessage } from '@/api/client'
 import { useAuth } from '@/hooks/useAuth'
+import { createOAuthState, withOAuthState } from '@/utils/oauthState'
 
 interface GoogleLoginButtonProps {
   text?: 'signin_with' | 'signup_with' | 'continue_with'
@@ -56,9 +58,8 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
     return Boolean(typeof window !== 'undefined' && window.google?.accounts?.id)
   })
 
-  const clientId =
-    import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-    '77728895566-veg2167m25rabdc2c3htmqdk6fbm0l6d.apps.googleusercontent.com'
+  // Configured per environment; when unset the redirect flow asks the backend for the URL
+  const clientId: string = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
   const handleCredentialResponse = React.useCallback(
     async (response: { credential?: string }) => {
@@ -152,18 +153,43 @@ export const GoogleLoginButton: React.FC<GoogleLoginButtonProps> = ({
   }, [gsiReady, clientId, text, handleCredentialResponse])
 
   // Custom trigger for standard Google OAuth redirect flow
-  const handleCustomClick = () => {
+  const handleCustomClick = async () => {
     setIsLoading(true)
+    setErrorMessage(null)
     const redirectUri = `${window.location.origin}/auth/callback`
-    const authUrl =
-      'https://accounts.google.com/o/oauth2/v2/auth?' +
-      `client_id=${encodeURIComponent(clientId)}&` +
-      `redirect_uri=${encodeURIComponent(redirectUri)}&` +
-      'response_type=code&' +
-      'scope=openid%20email%20profile&' +
-      'state=google&' +
-      'prompt=select_account'
-    window.location.href = authUrl
+    const state = createOAuthState('google')
+
+    try {
+      if (clientId) {
+        const authUrl =
+          'https://accounts.google.com/o/oauth2/v2/auth?' +
+          `client_id=${encodeURIComponent(clientId)}&` +
+          `redirect_uri=${encodeURIComponent(redirectUri)}&` +
+          'response_type=code&' +
+          'scope=openid%20email%20profile&' +
+          `state=${encodeURIComponent(state)}&` +
+          'prompt=select_account'
+        window.location.href = authUrl
+        return
+      }
+
+      // Fallback: Fetch authorization URL from backend
+      const response = await authApi.getGoogleAuthUrl(redirectUri)
+      if (response?.url && response.client_id) {
+        window.location.href = withOAuthState(response.url, state)
+        return
+      }
+
+      const msg =
+        'Google OAuth is not configured yet. Please set VITE_GOOGLE_CLIENT_ID or GOOGLE_CLIENT_ID in your environment.'
+      setErrorMessage(msg)
+      onError?.(msg)
+    } catch (err) {
+      const msg = extractErrorMessage(err)
+      setErrorMessage(msg)
+      onError?.(msg)
+    }
+    setIsLoading(false)
   }
 
   const getLabel = () => {

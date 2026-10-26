@@ -90,6 +90,14 @@ export interface GitHubAuthResponse {
   message: string
 }
 
+/** DRF page-number pagination envelope returned by list endpoints. */
+export interface PaginatedResponse<T> {
+  count: number
+  next: string | null
+  previous: string | null
+  results: T[]
+}
+
 export interface ApiErrorResponse {
   detail?: string
   message?: string

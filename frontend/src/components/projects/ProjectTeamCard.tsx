@@ -49,6 +49,8 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
   const [revokingId, setRevokingId] = useState<number | null>(null)
 
   const isOwner = project.is_owner || project.owner.id === currentUser?.id
+  // Owners and ADMIN members share full management rights
+  const canManage = isOwner || Boolean(project.can_manage)
 
   // Load members and invitations
   const refreshData = useCallback(async () => {
@@ -56,7 +58,7 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
     try {
       const [membersData, invitesData] = await Promise.all([
         projectsApi.getMembers(project.id).catch(() => []),
-        isOwner ? projectsApi.getInvitations(project.id).catch(() => []) : Promise.resolve([]),
+        canManage ? projectsApi.getInvitations(project.id).catch(() => []) : Promise.resolve([]),
       ])
       setMembers(membersData)
       setInvitations(invitesData)
@@ -71,7 +73,7 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
     } finally {
       setIsLoading(false)
     }
-  }, [project.id, isOwner, onMemberCountChange])
+  }, [project.id, canManage, onMemberCountChange])
 
   useEffect(() => {
     let ignore = false
@@ -79,7 +81,7 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
       try {
         const [membersData, invitesData] = await Promise.all([
           projectsApi.getMembers(project.id).catch(() => []),
-          isOwner ? projectsApi.getInvitations(project.id).catch(() => []) : Promise.resolve([]),
+          canManage ? projectsApi.getInvitations(project.id).catch(() => []) : Promise.resolve([]),
         ])
         if (!ignore) {
           setMembers(membersData)
@@ -104,7 +106,7 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
     return () => {
       ignore = true
     }
-  }, [project.id, isOwner, onMemberCountChange])
+  }, [project.id, canManage, onMemberCountChange])
 
   // Clear feedback after 4 seconds
   useEffect(() => {
@@ -223,15 +225,17 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
             </p>
           </div>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onInviteClick(project.id)}
-            className="text-xs gap-1.5 border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:text-blue-600 transition-colors"
-          >
-            <UserPlus className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-            Invite Member
-          </Button>
+          {canManage && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onInviteClick(project.id)}
+              className="text-xs gap-1.5 border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:text-blue-600 transition-colors"
+            >
+              <UserPlus className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              Invite Member
+            </Button>
+          )}
         </div>
 
         {/* Feedback alert */}
@@ -319,7 +323,7 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
                       {isProjectOwner ? 'OWNER' : m.role}
                     </span>
 
-                    {isOwner && !isProjectOwner && (
+                    {canManage && !isProjectOwner && (
                       <button
                         type="button"
                         onClick={() => handleRemoveMember(m)}
@@ -337,7 +341,7 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
         </div>
 
         {/* Pending Invitations Section (Owners / Admins) */}
-        {isOwner && invitations.length > 0 && (
+        {canManage && invitations.length > 0 && (
           <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2.5">
               <span className="flex items-center gap-1.5 uppercase tracking-wider text-[11px] text-amber-600 dark:text-amber-400 font-bold">

@@ -7,6 +7,8 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -22,13 +24,16 @@ try:
 except ImportError:
     dj_database_url = None
 
-# Quick-start development settings - unsuitable for production
-SECRET_KEY = os.environ.get(
-    'SECRET_KEY',
-    'django-insecure-devtrack-local-development-secret-key-replace-in-prod'
-)
+IS_TESTING = 'pytest' in sys.modules or any('pytest' in arg for arg in sys.argv) or 'test' in sys.argv
 
-DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
+INSECURE_DEV_SECRET_KEY = 'django-insecure-devtrack-local-development-secret-key-replace-in-prod'
+SECRET_KEY = os.environ.get('SECRET_KEY', INSECURE_DEV_SECRET_KEY)
+
+# Secure by default: local development opts in with DEBUG=True in backend/.env
+DEBUG = os.environ.get('DEBUG', 'False').lower() in ('true', '1', 'yes')
+
+if not DEBUG and not IS_TESTING and SECRET_KEY == INSECURE_DEV_SECRET_KEY:
+    raise ImproperlyConfigured('SECRET_KEY must be set when DEBUG is False.')
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -92,7 +97,6 @@ ASGI_APPLICATION = 'config.asgi.application'
 # Default to local SQLite fallback when DATABASE_URL is not set.
 # For NeonDB PostgreSQL, provide DATABASE_URL in .env.
 DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
-IS_TESTING = 'pytest' in sys.modules or any('pytest' in arg for arg in sys.argv) or 'test' in sys.argv
 
 if DATABASE_URL and dj_database_url and not IS_TESTING:
     DATABASES = {
@@ -158,7 +162,28 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
+    'DEFAULT_THROTTLE_CLASSES': (
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': os.environ.get('THROTTLE_ANON_RATE', '100/minute'),
+        'user': os.environ.get('THROTTLE_USER_RATE', '1000/minute'),
+        # Login, registration, OAuth and verification endpoints (per IP)
+        'auth': os.environ.get('THROTTLE_AUTH_RATE', '10/minute'),
+    },
 }
+
+# Production security hardening (Render terminates TLS at its proxy)
+if not DEBUG and not IS_TESTING:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = os.environ.get('SECURE_SSL_REDIRECT', 'True').lower() in ('true', '1', 'yes')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '3600'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = os.environ.get('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'False').lower() in ('true', '1', 'yes')
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = 'same-origin'
 
 # CORS settings
 CORS_ALLOWED_ORIGINS = [

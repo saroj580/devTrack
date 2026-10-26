@@ -35,6 +35,7 @@ class TestGoogleOAuth:
     def test_google_auth_new_user_creation_success(self, mock_verify, api_client):
         mock_verify.return_value = {
             'email': 'newdeveloper@example.com',
+            'email_verified': 'true',
             'name': 'New Dev',
             'sub': 'google-12345',
             'aud': '77728895566-veg2167m25rabdc2c3htmqdk6fbm0l6d.apps.googleusercontent.com',
@@ -67,6 +68,7 @@ class TestGoogleOAuth:
 
         mock_verify.return_value = {
             'email': 'existing@example.com',
+            'email_verified': 'true',
             'name': 'Existing User',
             'sub': 'google-67890',
             'aud': '77728895566-veg2167m25rabdc2c3htmqdk6fbm0l6d.apps.googleusercontent.com',
@@ -83,6 +85,53 @@ class TestGoogleOAuth:
         assert response.data['user']['id'] == existing_user.id
         assert response.data['user']['username'] == 'existinguser'
         assert response.data['is_new_user'] is False
+
+    @patch('users.views.verify_google_id_token')
+    def test_google_auth_discards_password_of_unverified_account(self, mock_verify, api_client):
+        """Regression: a password set on an unverified account must not survive OAuth verification."""
+        squatter = User.objects.create_user(
+            username='squatter',
+            email='victim@example.com',
+            password='AttackerPass123!',
+            is_email_verified=False,
+        )
+        mock_verify.return_value = {
+            'email': 'victim@example.com',
+            'email_verified': 'true',
+            'name': 'Real Owner',
+        }
+
+        response = api_client.post(reverse('google_auth'), {'id_token': 'tok'}, format='json')
+
+        assert response.status_code == status.HTTP_200_OK
+        squatter.refresh_from_db()
+        assert squatter.is_email_verified is True
+        assert squatter.has_usable_password() is False
+
+    @patch('users.views.verify_google_id_token')
+    def test_google_auth_keeps_password_of_verified_account(self, mock_verify, api_client):
+        verified = User.objects.create_user(
+            username='verified',
+            email='verified@example.com',
+            password='OwnerPass123!',
+            is_email_verified=True,
+        )
+        mock_verify.return_value = {'email': 'verified@example.com', 'email_verified': 'true'}
+
+        response = api_client.post(reverse('google_auth'), {'id_token': 'tok'}, format='json')
+
+        assert response.status_code == status.HTTP_200_OK
+        verified.refresh_from_db()
+        assert verified.check_password('OwnerPass123!')
+
+    @patch('users.views.verify_google_id_token')
+    def test_google_auth_rejects_unverified_google_email(self, mock_verify, api_client):
+        mock_verify.return_value = {'email': 'unverified@example.com', 'email_verified': 'false'}
+
+        response = api_client.post(reverse('google_auth'), {'id_token': 'tok'}, format='json')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not User.objects.filter(email='unverified@example.com').exists()
 
     @patch('users.views.verify_google_id_token')
     def test_google_auth_invalid_token_rejected(self, mock_verify, api_client):
@@ -102,6 +151,7 @@ class TestGoogleOAuth:
     def test_google_auth_authorization_code_flow_success(self, mock_exchange, api_client):
         mock_exchange.return_value = {
             'email': 'codeuser@example.com',
+            'email_verified': 'true',
             'name': 'Code Flow User',
             'sub': 'google-99999',
             'aud': '77728895566-veg2167m25rabdc2c3htmqdk6fbm0l6d.apps.googleusercontent.com',
@@ -126,6 +176,7 @@ class TestGoogleOAuth:
         """Simulate concurrent Google login calls for the same user."""
         mock_verify.return_value = {
             'email': 'concurrent_saroj@gmail.com',
+            'email_verified': 'true',
             'name': 'Saroj Concurrency',
             'sub': 'google-race-1',
             'aud': '77728895566-veg2167m25rabdc2c3htmqdk6fbm0l6d.apps.googleusercontent.com',
@@ -155,6 +206,7 @@ class TestGoogleOAuth:
         # Google payload with same base username 'developer@gmail.com'
         payload = {
             'email': 'developer@gmail.com',
+            'email_verified': 'true',
             'name': 'Google Developer',
         }
 

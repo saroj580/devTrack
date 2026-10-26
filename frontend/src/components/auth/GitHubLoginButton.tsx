@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { authApi } from '@/api/auth'
 import { extractErrorMessage } from '@/api/client'
+import { createOAuthState, withOAuthState } from '@/utils/oauthState'
 
 interface GitHubLoginButtonProps {
   text?: 'signin_with' | 'signup_with' | 'continue_with'
@@ -25,6 +26,7 @@ export const GitHubLoginButton: React.FC<GitHubLoginButtonProps> = ({
       // Check if client-side public client ID is configured
       const clientEnvId = import.meta.env.VITE_GITHUB_CLIENT_ID
       const redirectUri = `${window.location.origin}/auth/callback`
+      const state = createOAuthState('github')
 
       if (clientEnvId) {
         const authUrl =
@@ -32,15 +34,16 @@ export const GitHubLoginButton: React.FC<GitHubLoginButtonProps> = ({
           `client_id=${encodeURIComponent(clientEnvId)}&` +
           `redirect_uri=${encodeURIComponent(redirectUri)}&` +
           'scope=read%3Auser%20user%3Aemail&' +
+          `state=${encodeURIComponent(state)}&` +
           'allow_signup=true'
         window.location.href = authUrl
         return
       }
 
       // Fallback: Fetch authorization URL from backend
-      const response = await authApi.getGitHubAuthUrl()
+      const response = await authApi.getGitHubAuthUrl(redirectUri)
       if (response?.url && response.client_id) {
-        window.location.href = response.url
+        window.location.href = withOAuthState(response.url, state)
       } else {
         const msg =
           'GitHub OAuth is not configured on the server yet. Please add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to your environment.'

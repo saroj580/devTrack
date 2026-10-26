@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import secrets
 import smtplib
 import urllib.error
 import urllib.parse
@@ -16,6 +17,7 @@ from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
@@ -34,6 +36,23 @@ from .serializers import (
 logger = logging.getLogger(__name__)
 
 User = get_user_model()
+
+# Strict per-IP limit for unauthenticated credential endpoints (see THROTTLE_AUTH_RATE)
+AUTH_THROTTLE_CLASSES = (AnonRateThrottle, ScopedRateThrottle)
+
+
+def mark_email_verified_by_oauth(user):
+    """
+    Marks an existing account as verified after an OAuth provider proved email ownership.
+    A password set on a still-unverified account was never proven to belong to the email
+    owner, so it is discarded to prevent account pre-hijacking.
+    """
+    if user.is_email_verified:
+        return
+    user.is_email_verified = True
+    user.set_unusable_password()
+    user.save(update_fields=['is_email_verified', 'password'])
+    EmailVerificationCode.objects.filter(user=user, is_used=False).update(is_used=True)
 
 
 def verify_google_id_token(id_token: str) -> dict:
@@ -100,11 +119,12 @@ def get_or_create_google_user(payload: dict):
     if not email:
         raise ValueError("Google profile did not provide an email address.")
 
+    if str(payload.get('email_verified', '')).lower() != 'true':
+        raise ValueError("Your Google account email address is not verified.")
+
     user = User.objects.filter(email__iexact=email).first()
     if user:
-        if not user.is_email_verified:
-            user.is_email_verified = True
-            user.save(update_fields=['is_email_verified'])
+        mark_email_verified_by_oauth(user)
         return user, False
 
     # Derive unique username from email
@@ -270,9 +290,7 @@ def get_or_create_github_user(profile: dict):
     email = profile.get('email', '').strip().lower()
     user = User.objects.filter(email__iexact=email).first()
     if user:
-        if not user.is_email_verified:
-            user.is_email_verified = True
-            user.save(update_fields=['is_email_verified'])
+        mark_email_verified_by_oauth(user)
         return user, False
 
     base_username = profile.get('username') or email.split('@')[0]
@@ -375,6 +393,8 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     """
 
     serializer_class = CustomTokenObtainPairSerializer
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
 
 
 class RegisterView(generics.CreateAPIView):
@@ -385,6 +405,8 @@ class RegisterView(generics.CreateAPIView):
 
     permission_classes = (AllowAny,)
     serializer_class = RegisterSerializer
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -400,7 +422,13 @@ class RegisterView(generics.CreateAPIView):
                 .select_related('project')
                 .first()
             )
-            if invitation and invitation.is_valid:
+            # Only the invited address may skip verification: the token proves inbox access
+            # for invitation.email, not for whatever email was submitted.
+            if (
+                invitation
+                and invitation.is_valid
+                and invitation.email.lower() == user.email.lower()
+            ):
                 # 1. Email is verified through receiving and clicking the invite token
                 user.is_email_verified = True
                 user.save(update_fields=['is_email_verified'])
@@ -456,6 +484,8 @@ class VerifyEmailView(APIView):
     """
 
     permission_classes = (AllowAny,)
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
 
     def post(self, request, *args, **kwargs):
         serializer = VerifyEmailSerializer(data=request.data)
@@ -464,34 +494,38 @@ class VerifyEmailView(APIView):
         email = serializer.validated_data['email'].strip().lower()
         code = serializer.validated_data['code'].strip()
 
+        invalid_response = Response(
+            {'detail': 'Invalid or expired verification code. Please request a new code.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+        # Unknown emails get the same response as wrong codes to avoid account enumeration
         user = User.objects.filter(email__iexact=email).first()
         if not user:
-            return Response(
-                {'detail': 'No account found matching this email address.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return invalid_response
 
+        # Never issue tokens without a valid code, even for already-verified accounts
         if user.is_email_verified:
-            refresh = RefreshToken.for_user(user)
-            return Response({
-                'user': UserSerializer(user).data,
-                'access': str(refresh.access_token),
-                'refresh': str(refresh),
-                'message': 'Email is already verified. You are now logged in.',
-            }, status=status.HTTP_200_OK)
+            return Response(
+                {'detail': 'This email address is already verified. Please log in.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         verification = EmailVerificationCode.objects.filter(
             user=user,
-            code=code,
             is_used=False,
             expires_at__gte=timezone.now(),
         ).first()
 
         if not verification:
-            return Response(
-                {'detail': 'Invalid or expired verification code. Please request a new code.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return invalid_response
+
+        if not secrets.compare_digest(verification.code, code):
+            verification.failed_attempts += 1
+            if verification.failed_attempts >= EmailVerificationCode.MAX_FAILED_ATTEMPTS:
+                verification.is_used = True
+            verification.save(update_fields=['failed_attempts', 'is_used'])
+            return invalid_response
 
         verification.is_used = True
         verification.save(update_fields=['is_used'])
@@ -515,6 +549,8 @@ class ResendVerificationView(APIView):
     """
 
     permission_classes = (AllowAny,)
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
 
     def post(self, request, *args, **kwargs):
         serializer = ResendVerificationSerializer(data=request.data)
@@ -565,6 +601,8 @@ class GoogleAuthView(APIView):
     """
 
     permission_classes = (AllowAny,)
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
     serializer_class = GoogleAuthSerializer
 
     def post(self, request, *args, **kwargs):
@@ -652,6 +690,8 @@ class GitHubAuthView(APIView):
     """
 
     permission_classes = (AllowAny,)
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = 'auth'
     serializer_class = GitHubAuthSerializer
 
     def post(self, request, *args, **kwargs):
@@ -698,7 +738,7 @@ class GitHubAuthUrlView(APIView):
 
     def get(self, request, *args, **kwargs):
         client_id = getattr(settings, 'GITHUB_CLIENT_ID', '').strip()
-        redirect_uri = getattr(settings, 'GITHUB_CALLBACK_URL', 'http://localhost:5173/auth/callback').strip()
+        redirect_uri = (request.query_params.get('redirect_uri') or getattr(settings, 'GITHUB_CALLBACK_URL', 'http://localhost:5173/auth/callback')).strip()
         scope = 'read:user user:email'
 
         auth_url = (

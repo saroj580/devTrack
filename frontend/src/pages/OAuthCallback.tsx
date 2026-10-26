@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
+import { clearOAuthState, readOAuthState } from '@/utils/oauthState'
 import { extractErrorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
@@ -15,11 +16,13 @@ export default function OAuthCallback() {
   const code = searchParams.get('code')
   const error = searchParams.get('error')
   const errorDescription = searchParams.get('error_description')
-  const scope = searchParams.get('scope') || ''
-  const state = searchParams.get('state') || ''
-  const isGoogle = scope.includes('google') || scope.includes('openid') || state.includes('google')
+  // The provider comes from the state this browser issued; a mismatch means the
+  // callback was not started here (login CSRF), so the code is never exchanged.
+  // Captured once so clearing the stored state later does not change it.
+  const [provider] = useState(() => readOAuthState(searchParams.get('state')))
+  const isGoogle = provider === 'google'
 
-  const providerName = isGoogle ? 'Google' : 'GitHub'
+  const providerName = provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : 'the provider'
 
   const initialError = error
     ? errorDescription || (error === 'access_denied'
@@ -27,6 +30,8 @@ export default function OAuthCallback() {
         : `Authentication failed: ${error}`)
     : !code
     ? 'No authorization code provided in callback.'
+    : !provider
+    ? 'This sign-in link is invalid or has expired. Please start the sign-in again.'
     : null
 
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>(() =>
@@ -40,6 +45,8 @@ export default function OAuthCallback() {
       return
     }
     hasRequested.current = true
+    // One-time use: the same callback URL cannot be replayed
+    clearOAuthState()
 
     let isMounted = true
 

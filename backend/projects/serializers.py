@@ -37,6 +37,7 @@ class ProjectSerializer(serializers.ModelSerializer):
     owner = ProjectMemberUserSerializer(read_only=True)
     members_count = serializers.SerializerMethodField()
     is_owner = serializers.SerializerMethodField()
+    can_manage = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
@@ -47,6 +48,7 @@ class ProjectSerializer(serializers.ModelSerializer):
             'owner',
             'members_count',
             'is_owner',
+            'can_manage',
             'created_at',
             'updated_at',
         )
@@ -60,6 +62,18 @@ class ProjectSerializer(serializers.ModelSerializer):
         if not request or not request.user.is_authenticated:
             return False
         return obj.owner_id == request.user.id
+
+    def get_can_manage(self, obj: Project) -> bool:
+        """True if the requesting user is the owner or an ADMIN of the project."""
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return False
+        if obj.owner_id == request.user.id:
+            return True
+        return any(
+            m.user_id == request.user.id and m.role == ProjectMember.ROLE_ADMIN
+            for m in obj.memberships.all()
+        )
 
     def validate_name(self, value: str) -> str:
         trimmed = value.strip()

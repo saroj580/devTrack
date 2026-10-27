@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import {
   Calendar,
+  CheckSquare,
   Clock,
   Folder,
   GripVertical,
@@ -231,6 +232,22 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2">
+                          {/* Checklist preview counter (Issue #24) */}
+                          {(task.subtasks_total ?? 0) > 0 && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                task.subtasks_completed === task.subtasks_total
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                              title={`${task.subtasks_completed ?? 0} of ${task.subtasks_total} checklist items completed`}
+                            >
+                              <CheckSquare className="h-3 w-3 shrink-0" />
+                              <span>
+                                {task.subtasks_completed ?? 0}/{task.subtasks_total}
+                              </span>
+                            </span>
+                          )}
                           {task.due_date &&
                             (() => {
                               const urgency = getTaskUrgency(task.due_date, task.status)

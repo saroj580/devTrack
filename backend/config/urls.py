@@ -7,7 +7,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from projects.views import CommentViewSet, TaskViewSet
+from projects.views import CommentViewSet, SubtaskViewSet, TaskViewSet
 from users.views import (
     CustomTokenObtainPairView,
     GitHubAuthUrlView,
@@ -24,6 +24,9 @@ task_router.register(r'', TaskViewSet, basename='task')
 
 comment_router = DefaultRouter()
 comment_router.register(r'', CommentViewSet, basename='comment')
+
+subtask_router = DefaultRouter()
+subtask_router.register(r'', SubtaskViewSet, basename='subtask')
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -52,4 +55,7 @@ urlpatterns = [
 
     # Direct Comments CRUD Endpoints (/api/comments/)
     path('api/comments/', include(comment_router.urls)),
+
+    # Task checklist / subtask CRUD Endpoints (/api/subtasks/)
+    path('api/subtasks/', include(subtask_router.urls)),
 ]

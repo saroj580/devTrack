@@ -2,7 +2,7 @@ from rest_framework import permissions
 from rest_framework.request import Request
 from rest_framework.views import APIView
 
-from .models import Comment, Project, ProjectMember, Task
+from .models import Comment, Project, ProjectMember, Subtask, Task
 
 
 def is_project_admin(project: Project, user) -> bool:
@@ -77,3 +77,18 @@ class IsCommentAuthorOrProjectOwner(permissions.BasePermission):
         if request.method == 'DELETE':
             return obj.author_id == user.id or is_project_admin(project, user)
         return obj.author_id == user.id
+
+
+class IsProjectMemberForSubtask(permissions.BasePermission):
+    """
+    Object-level permission allowing any member of the parent task's project
+    to view, toggle, edit or delete its subtasks.
+    """
+
+    def has_object_permission(self, request: Request, view: APIView, obj: Subtask) -> bool:
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+
+        project = obj.task.project
+        return project.owner_id == user.id or project.members.filter(id=user.id).exists()

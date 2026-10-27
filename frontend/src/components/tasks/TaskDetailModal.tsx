@@ -20,6 +20,7 @@ import { commentsApi } from '@/api/comments'
 import { tasksApi } from '@/api/tasks'
 import type { Comment, Task } from '@/api/types'
 import { ActivityTimeline } from '@/components/tasks/ActivityTimeline'
+import { SubtaskChecklist } from '@/components/tasks/SubtaskChecklist'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useAuth } from '@/hooks/useAuth'
@@ -36,6 +37,8 @@ interface TaskDetailModalProps {
   onClose: () => void
   onTaskUpdated: (updatedTask: Task) => void
   onTaskDeleted: (taskId: number) => void
+  /** Checklist progress changed; lets the board refresh its counters */
+  onChecklistChange?: (taskId: number, completed: number, total: number) => void
 }
 
 const STATUS_OPTIONS: Array<{ value: Task['status']; label: string; color: string }> = [
@@ -57,6 +60,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   onClose,
   onTaskUpdated,
   onTaskDeleted,
+  onChecklistChange,
 }) => {
   const { user: currentUser } = useAuth()
 
@@ -420,6 +424,12 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Subtasks & Acceptance Criteria Checklist (Issue #24) */}
+          <SubtaskChecklist
+            taskId={task.id}
+            onProgressChange={(completed, total) => onChecklistChange?.(task.id, completed, total)}
+          />
 
           {/* Comment Thread (Issue #9) & Activity Timeline (Issue #26) */}
           <div className="space-y-3 pt-2">

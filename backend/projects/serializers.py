@@ -7,6 +7,7 @@ from .models import (
     Project,
     ProjectInvitation,
     ProjectMember,
+    Subtask,
     Task,
 )
 
@@ -123,6 +124,8 @@ class TaskSerializer(serializers.ModelSerializer):
     branch_name = serializers.ReadOnlyField()
     is_overdue = serializers.ReadOnlyField()
     urgency_status = serializers.ReadOnlyField()
+    subtasks_total = serializers.SerializerMethodField()
+    subtasks_completed = serializers.SerializerMethodField()
     due_date = serializers.DateTimeField(required=False, allow_null=True)
     status = serializers.ChoiceField(
         choices=Task.STATUS_CHOICES,
@@ -141,6 +144,8 @@ class TaskSerializer(serializers.ModelSerializer):
             'branch_name',
             'is_overdue',
             'urgency_status',
+            'subtasks_total',
+            'subtasks_completed',
             'title',
             'description',
             'status',
@@ -160,10 +165,21 @@ class TaskSerializer(serializers.ModelSerializer):
             'branch_name',
             'is_overdue',
             'urgency_status',
+            'subtasks_total',
+            'subtasks_completed',
             'creator',
             'created_at',
             'updated_at',
         )
+
+    def get_subtasks_total(self, obj: Task) -> int:
+        # Annotated by TaskViewSet.get_queryset; fall back to a query for fresh instances
+        total = getattr(obj, 'subtasks_total_count', None)
+        return total if total is not None else obj.subtasks.count()
+
+    def get_subtasks_completed(self, obj: Task) -> int:
+        completed = getattr(obj, 'subtasks_completed_count', None)
+        return completed if completed is not None else obj.subtasks.filter(is_completed=True).count()
 
     def update(self, instance, validated_data):
         request = self.context.get('request')
@@ -210,6 +226,55 @@ class TaskSerializer(serializers.ModelSerializer):
                 )
 
         return attrs
+
+
+class SubtaskSerializer(serializers.ModelSerializer):
+    """Serializer for task checklist items (subtasks / acceptance criteria)."""
+
+    task_id = serializers.PrimaryKeyRelatedField(
+        queryset=Task.objects.all(),
+        source='task',
+        write_only=True,
+    )
+
+    class Meta:
+        model = Subtask
+        fields = ('id', 'task_id', 'title', 'is_completed', 'position', 'created_at', 'updated_at')
+        read_only_fields = ('id', 'position', 'created_at', 'updated_at')
+
+    def validate_title(self, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise serializers.ValidationError('Subtask title cannot be empty.')
+        return trimmed
+
+    def validate(self, attrs):
+        task = attrs.get('task') or (self.instance.task if self.instance else None)
+        if not task:
+            raise serializers.ValidationError({'task_id': 'Task is required.'})
+
+        # Subtasks cannot be moved to a different task
+        if self.instance and 'task' in attrs and attrs['task'].id != self.instance.task_id:
+            raise serializers.ValidationError({'task_id': 'A subtask cannot be moved to another task.'})
+
+        request = self.context.get('request')
+        if request and request.user and request.user.is_authenticated:
+            project = task.project
+            is_member = (
+                project.owner_id == request.user.id
+                or project.members.filter(id=request.user.id).exists()
+            )
+            if not is_member:
+                raise serializers.ValidationError(
+                    {'task': 'You must be a member of the project to manage its subtasks.'}
+                )
+        return attrs
+
+    def create(self, validated_data):
+        # Append new items to the end of the checklist
+        last = validated_data['task'].subtasks.order_by('-position').first()
+        validated_data['position'] = last.position + 1 if last else 0
+        return super().create(validated_data)
 
 
 class ActivityLogSerializer(serializers.ModelSerializer):

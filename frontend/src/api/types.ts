@@ -190,6 +190,8 @@ export interface Task {
   branch_name?: string
   is_overdue?: boolean
   urgency_status?: 'OVERDUE' | 'DUE_TODAY' | 'UPCOMING' | null
+  subtasks_total?: number
+  subtasks_completed?: number
   title: string
   description: string
   status: 'BACKLOG' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'
@@ -198,6 +200,16 @@ export interface Task {
   assignee: User | null
   creator: User
   due_date: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** A checklist item (subtask / acceptance criterion) on a task. */
+export interface Subtask {
+  id: number
+  title: string
+  is_completed: boolean
+  position: number
   created_at: string
   updated_at: string
 }

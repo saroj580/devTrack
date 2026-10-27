@@ -253,6 +253,29 @@ class Comment(models.Model):
         return f'Comment by {self.author.username} on {self.task.title}'
 
 
+class Subtask(models.Model):
+    """
+    A checklist item (subtask / acceptance criterion) belonging to a task.
+    """
+
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='subtasks',
+    )
+    title = models.CharField(max_length=200)
+    is_completed = models.BooleanField(default=False)
+    position = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('position', 'id')
+
+    def __str__(self) -> str:
+        return f'[{"x" if self.is_completed else " "}] {self.title}'
+
+
 class ProjectInvitation(models.Model):
     """
     Represents an invitation to join a project sent via email,

@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -16,10 +16,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Comment, Project, ProjectInvitation, ProjectMember, Task
+from .models import Comment, Project, ProjectInvitation, ProjectMember, Subtask, Task
 from .pagination import StandardResultsPagination
 from .permissions import (
     IsCommentAuthorOrProjectOwner,
+    IsProjectMemberForSubtask,
     IsProjectMemberForTask,
     IsProjectOwnerOrMember,
     is_project_admin,
@@ -32,6 +33,7 @@ from .serializers import (
     ProjectInvitationSerializer,
     ProjectMemberSerializer,
     ProjectSerializer,
+    SubtaskSerializer,
     TaskSerializer,
 )
 
@@ -263,6 +265,13 @@ class TaskViewSet(viewsets.ModelViewSet):
         qs = (
             Task.objects.filter(Q(project__owner=user) | Q(project__members=user))
             .select_related('project', 'assignee', 'creator')
+            # Checklist progress for Kanban cards without a query per task
+            .annotate(
+                subtasks_total_count=Count('subtasks', distinct=True),
+                subtasks_completed_count=Count(
+                    'subtasks', filter=Q(subtasks__is_completed=True), distinct=True
+                ),
+            )
             .distinct()
         )
 
@@ -321,6 +330,38 @@ class TaskViewSet(viewsets.ModelViewSet):
         if page is not None:
             return self.get_paginated_response(ActivityLogSerializer(page, many=True).data)
         return Response(ActivityLogSerializer(logs, many=True).data)
+
+
+class SubtaskViewSet(viewsets.ModelViewSet):
+    """
+    CRUD for task checklist items. Any member of the task's project may manage them.
+    Filter with ?task=<id>.
+    """
+
+    serializer_class = SubtaskSerializer
+    pagination_class = StandardResultsPagination
+    permission_classes = (IsAuthenticated, IsProjectMemberForSubtask)
+
+    def get_queryset(self):
+        user = self.request.user
+        if not user or not user.is_authenticated:
+            return Subtask.objects.none()
+
+        qs = (
+            Subtask.objects.filter(
+                Q(task__project__owner=user) | Q(task__project__members=user)
+            )
+            .select_related('task__project')
+            .distinct()
+        )
+
+        task_id = self.request.query_params.get('task')
+        if task_id:
+            if not task_id.isdigit():
+                raise DRFValidationError({'task': 'Task filter must be a numeric ID.'})
+            qs = qs.filter(task_id=task_id)
+
+        return qs
 
 
 class CommentViewSet(viewsets.ModelViewSet):

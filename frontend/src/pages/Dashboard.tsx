@@ -398,6 +398,15 @@ export function Dashboard() {
     setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
   }
 
+  // Only patch checklist counters so other fields edited in the modal are never overwritten
+  const handleChecklistChange = (taskId: number, completed: number, total: number) => {
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId ? { ...t, subtasks_completed: completed, subtasks_total: total } : t
+      )
+    )
+  }
+
   const handleTaskDeleted = (taskId: number) => {
     setTasks((prev) => prev.filter((t) => t.id !== taskId))
   }
@@ -1275,6 +1284,7 @@ export function Dashboard() {
         task={selectedTaskForDetail}
         onClose={() => setSelectedTaskForDetail(null)}
         onTaskUpdated={handleTaskUpdated}
+        onChecklistChange={handleChecklistChange}
         onTaskDeleted={handleTaskDeleted}
       />
 

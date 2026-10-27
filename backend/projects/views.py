@@ -26,6 +26,7 @@ from .permissions import (
 )
 from .serializers import (
     AcceptInvitationSerializer,
+    ActivityLogSerializer,
     CommentSerializer,
     InviteMemberSerializer,
     ProjectInvitationSerializer,
@@ -310,6 +311,16 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(creator=self.request.user)
+
+    @action(detail=True, methods=['get'], url_path='activity')
+    def activity(self, request, pk=None):
+        """Audit timeline for a task (newest first), visible to project members."""
+        task = self.get_object()
+        logs = task.activity_logs.select_related('actor')
+        page = self.paginate_queryset(logs)
+        if page is not None:
+            return self.get_paginated_response(ActivityLogSerializer(page, many=True).data)
+        return Response(ActivityLogSerializer(logs, many=True).data)
 
 
 class CommentViewSet(viewsets.ModelViewSet):

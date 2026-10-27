@@ -334,3 +334,51 @@ class ProjectInvitation(models.Model):
 
     def __str__(self) -> str:
         return f'Invite for {self.email} to {self.project.name} ({self.status})'
+
+
+class ActivityLog(models.Model):
+    """
+    Audit trail entry recording a change to a task (status, priority, assignee,
+    due date) or a new comment, with who made it and the old/new values.
+    """
+
+    ACTION_CREATED = 'CREATED'
+    ACTION_STATUS_CHANGED = 'STATUS_CHANGED'
+    ACTION_PRIORITY_CHANGED = 'PRIORITY_CHANGED'
+    ACTION_ASSIGNED = 'ASSIGNED'
+    ACTION_DUE_DATE_CHANGED = 'DUE_DATE_CHANGED'
+    ACTION_COMMENTED = 'COMMENTED'
+
+    ACTION_CHOICES = (
+        (ACTION_CREATED, 'Created'),
+        (ACTION_STATUS_CHANGED, 'Status changed'),
+        (ACTION_PRIORITY_CHANGED, 'Priority changed'),
+        (ACTION_ASSIGNED, 'Assignee changed'),
+        (ACTION_DUE_DATE_CHANGED, 'Due date changed'),
+        (ACTION_COMMENTED, 'Commented'),
+    )
+
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='activity_logs',
+    )
+    # Kept when the actor's account is deleted so the history stays intact
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='task_activity',
+    )
+    action = models.CharField(max_length=30, choices=ACTION_CHOICES)
+    old_value = models.CharField(max_length=255, blank=True, default='')
+    new_value = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at', '-id')
+        indexes = (models.Index(fields=['task', '-created_at']),)
+
+    def __str__(self) -> str:
+        return f'{self.action} on {self.task_id} by {self.actor_id}'

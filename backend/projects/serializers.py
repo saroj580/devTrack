@@ -1,7 +1,14 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from .models import Comment, Project, ProjectInvitation, ProjectMember, Task
+from .models import (
+    ActivityLog,
+    Comment,
+    Project,
+    ProjectInvitation,
+    ProjectMember,
+    Task,
+)
 
 User = get_user_model()
 
@@ -158,6 +165,13 @@ class TaskSerializer(serializers.ModelSerializer):
             'updated_at',
         )
 
+    def update(self, instance, validated_data):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            # Picked up by projects.signals to attribute the change in the activity log
+            instance._activity_actor = request.user
+        return super().update(instance, validated_data)
+
     def validate_title(self, value: str) -> str:
         trimmed = value.strip()
         if not trimmed:
@@ -196,6 +210,17 @@ class TaskSerializer(serializers.ModelSerializer):
                 )
 
         return attrs
+
+
+class ActivityLogSerializer(serializers.ModelSerializer):
+    """Read-only serializer for task activity / audit timeline entries."""
+
+    actor = ProjectMemberUserSerializer(read_only=True, allow_null=True)
+
+    class Meta:
+        model = ActivityLog
+        fields = ('id', 'action', 'actor', 'old_value', 'new_value', 'created_at')
+        read_only_fields = fields
 
 
 class CommentSerializer(serializers.ModelSerializer):

@@ -41,10 +41,18 @@ User = get_user_model()
 logger = logging.getLogger(__name__)
 
 
-def send_invitation_email(invitation: ProjectInvitation) -> None:
-    """Send an invitation email to an unregistered or invited user."""
+def build_invite_url(invitation: ProjectInvitation) -> str:
+    """Frontend link the invitee opens to accept the invitation."""
     frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
-    accept_url = f'{frontend_url}/accept-invite?token={invitation.token}'
+    return f'{frontend_url}/accept-invite?token={invitation.token}'
+
+
+def send_invitation_email(invitation: ProjectInvitation) -> bool:
+    """
+    Send an invitation email to an unregistered or invited user.
+    Returns False (instead of raising) when delivery fails, so callers can tell the inviter.
+    """
+    accept_url = build_invite_url(invitation)
     project_name = invitation.project.name
     inviter_name = invitation.inviter.username
 
@@ -68,8 +76,24 @@ def send_invitation_email(invitation: ProjectInvitation) -> None:
             recipient_list=[invitation.email],
             fail_silently=False,
         )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning('Failed to send project invitation email to %s: %s', invitation.email, exc)
+    except Exception:
+        logger.exception(
+            'Failed to send project invitation email to %s. Check EMAIL_* settings '
+            '(Gmail requires a 16-character App Password).',
+            invitation.email,
+        )
+        return False
+    return True
+
+
+def invitation_delivery_payload(invitation: ProjectInvitation, email_sent: bool) -> dict:
+    """
+    Response fields describing whether the invite email went out. When it did not, the
+    inviter gets the accept link to share manually; it only works for the invited email.
+    """
+    if email_sent:
+        return {'email_sent': True}
+    return {'email_sent': False, 'invite_link': build_invite_url(invitation)}
 
 
 class ProjectViewSet(viewsets.ModelViewSet):
@@ -152,7 +176,13 @@ class ProjectViewSet(viewsets.ModelViewSet):
             email=invite_email,
             role=role,
         )
-        send_invitation_email(invitation)
+        email_sent = send_invitation_email(invitation)
+        message = (
+            f'Invitation email sent to {invitation.email}. They can join using the link sent to their inbox.'
+            if email_sent
+            else f'Invitation created for {invitation.email}, but the email could not be sent. '
+            f'Share the invite link with them directly, or ask an admin to check the email settings.'
+        )
 
         return Response(
             {
@@ -160,8 +190,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
                 'id': invitation.id,
                 'email': invitation.email,
                 'role': invitation.role,
-                'message': f'Invitation email sent to {invitation.email}. They can join using the link sent to their inbox.',
+                'message': message,
                 'invitation': ProjectInvitationSerializer(invitation).data,
+                **invitation_delivery_payload(invitation, email_sent),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -200,8 +231,14 @@ class ProjectViewSet(viewsets.ModelViewSet):
         invite.token = secrets.token_urlsafe(32)
         invite.expires_at = timezone.now() + timezone.timedelta(days=7)
         invite.save()
-        send_invitation_email(invite)
-        return Response({'detail': f'Invitation email resent to {invite.email}.'})
+        email_sent = send_invitation_email(invite)
+        detail = (
+            f'Invitation email resent to {invite.email}.'
+            if email_sent
+            else f'Invitation renewed for {invite.email}, but the email could not be sent. '
+            f'Share the new invite link with them directly.'
+        )
+        return Response({'detail': detail, **invitation_delivery_payload(invite, email_sent)})
 
     @action(detail=True, methods=['delete'], url_path=r'invitations/(?P<invitation_id>[0-9]+)')
     def revoke_invitation(self, request, pk=None, invitation_id=None):

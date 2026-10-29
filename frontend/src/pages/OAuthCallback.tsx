@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { clearOAuthState, readOAuthState } from '@/utils/oauthState'
 import { extractErrorMessage } from '@/api/client'
@@ -11,7 +11,7 @@ import { consumePostLoginRedirect } from '@/utils/redirect'
 export default function OAuthCallback() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { loginWithGoogle, loginWithGitHub } = useAuth()
+  const { loginWithGoogle, loginWithGitHub, isAuthenticated } = useAuth()
 
   const code = searchParams.get('code')
   const error = searchParams.get('error')
@@ -39,6 +39,14 @@ export default function OAuthCallback() {
   )
   const [errorMessage, setErrorMessage] = useState<string | null>(() => initialError)
   const hasRequested = useRef(false)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!code || initialError || hasRequested.current) {
@@ -48,8 +56,6 @@ export default function OAuthCallback() {
     // One-time use: the same callback URL cannot be replayed
     clearOAuthState()
 
-    let isMounted = true
-
     const exchangeCode = async () => {
       try {
         const redirectUri = `${window.location.origin}/auth/callback`
@@ -58,7 +64,7 @@ export default function OAuthCallback() {
         } else {
           await loginWithGitHub({ code, redirect_uri: redirectUri })
         }
-        if (isMounted) {
+        if (isMountedRef.current) {
           setStatus('success')
           const redirectTo = consumePostLoginRedirect() || '/dashboard'
           setTimeout(() => {
@@ -66,7 +72,7 @@ export default function OAuthCallback() {
           }, 800)
         }
       } catch (err) {
-        if (isMounted) {
+        if (isMountedRef.current) {
           setStatus('error')
           setErrorMessage(extractErrorMessage(err))
         }
@@ -74,11 +80,12 @@ export default function OAuthCallback() {
     }
 
     exchangeCode()
-
-    return () => {
-      isMounted = false
-    }
   }, [code, initialError, isGoogle, loginWithGitHub, loginWithGoogle, navigate])
+
+
+  if (status === 'error' && isAuthenticated) {
+    return <Navigate to={consumePostLoginRedirect() || '/dashboard'} replace />
+  }
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 px-4">

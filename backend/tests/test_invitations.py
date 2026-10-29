@@ -363,3 +363,61 @@ def test_removing_member_unassigns_their_tasks(api_client, owner_user, existing_
     assert res.status_code == status.HTTP_204_NO_CONTENT
     task.refresh_from_db()
     assert task.assignee is None
+
+
+@pytest.mark.django_db
+def test_invite_reports_email_sent_when_delivery_succeeds(api_client, owner_user, test_project):
+    api_client.force_authenticate(user=owner_user)
+    res = api_client.post(
+        f'/api/projects/{test_project.id}/members/',
+        {'username_or_email': 'delivered@example.com'},
+    )
+    data = res.json()
+    assert res.status_code == status.HTTP_201_CREATED
+    assert data['email_sent'] is True
+    assert 'invite_link' not in data
+    assert len(mail.outbox) == 1
+
+
+@pytest.mark.django_db
+def test_invite_reports_failed_email_with_share_link(api_client, owner_user, test_project):
+    """Regression: SMTP failures used to be swallowed while the API claimed the email was sent."""
+    import smtplib
+    from unittest.mock import patch
+
+    api_client.force_authenticate(user=owner_user)
+    rejection = smtplib.SMTPAuthenticationError(535, b'5.7.8 Username and Password not accepted')
+    with patch('projects.views.send_mail', side_effect=rejection):
+        res = api_client.post(
+            f'/api/projects/{test_project.id}/members/',
+            {'username_or_email': 'undelivered@example.com'},
+        )
+
+    data = res.json()
+    assert res.status_code == status.HTTP_201_CREATED
+    assert data['email_sent'] is False
+    assert 'could not be sent' in data['message']
+    invite = ProjectInvitation.objects.get(email='undelivered@example.com')
+    assert data['invite_link'].endswith(f'/accept-invite?token={invite.token}')
+
+
+@pytest.mark.django_db
+def test_resend_reports_failed_email_with_new_link(api_client, owner_user, test_project):
+    import smtplib
+    from unittest.mock import patch
+
+    invite = ProjectInvitation.create_or_refresh(
+        project=test_project,
+        inviter=owner_user,
+        email='retry@example.com',
+        role='MEMBER',
+    )
+    api_client.force_authenticate(user=owner_user)
+    with patch('projects.views.send_mail', side_effect=smtplib.SMTPServerDisconnected('closed')):
+        res = api_client.post(f'/api/projects/{test_project.id}/invitations/{invite.id}/resend/')
+
+    data = res.json()
+    invite.refresh_from_db()
+    assert res.status_code == status.HTTP_200_OK
+    assert data['email_sent'] is False
+    assert data['invite_link'].endswith(f'token={invite.token}')

@@ -171,6 +171,16 @@ export interface InviteMemberResponse {
   user?: User
   role?: 'ADMIN' | 'MEMBER'
   email?: string
+  /** False when the invitation exists but the email could not be delivered */
+  email_sent?: boolean
+  /** Accept link to share manually; only present when email_sent is false */
+  invite_link?: string
+}
+
+export interface ResendInvitationResponse {
+  detail: string
+  email_sent?: boolean
+  invite_link?: string
 }
 
 export interface InvitationDetails {

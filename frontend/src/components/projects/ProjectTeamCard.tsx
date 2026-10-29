@@ -16,6 +16,7 @@ import { projectsApi } from '@/api/projects'
 import type { Project, ProjectInvitation, ProjectMember, User } from '@/api/types'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { copyToClipboard } from '@/utils/branch'
 
 interface ProjectTeamCardProps {
   project: Project
@@ -121,10 +122,19 @@ export const ProjectTeamCard: React.FC<ProjectTeamCardProps> = ({
     setActionFeedback(null)
     try {
       const res = await projectsApi.resendInvitation(project.id, invitation.id)
-      setActionFeedback({
-        type: 'success',
-        text: res.detail || `Invitation resent to ${invitation.email}`,
-      })
+      if (res.email_sent === false && res.invite_link) {
+        // Email delivery failed: hand the inviter the link to share themselves
+        const copied = await copyToClipboard(res.invite_link)
+        setActionFeedback({
+          type: 'error',
+          text: `${res.detail}${copied ? ' The invite link was copied to your clipboard.' : ` Link: ${res.invite_link}`}`,
+        })
+      } else {
+        setActionFeedback({
+          type: 'success',
+          text: res.detail || `Invitation resent to ${invitation.email}`,
+        })
+      }
       await refreshData()
     } catch (err) {
       setActionFeedback({

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Copy,
   Loader2,
   Mail,
   RefreshCw,
@@ -15,6 +16,7 @@ import { projectsApi } from '@/api/projects'
 import type { Project, ProjectInvitation, ProjectMember } from '@/api/types'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import { copyToClipboard } from '@/utils/branch'
 
 interface InviteMemberModalProps {
   isOpen: boolean
@@ -37,6 +39,9 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
   const [role, setRole] = useState<'MEMBER' | 'ADMIN'>('MEMBER')
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  // Shown when an invitation was saved but its email could not be delivered
+  const [undelivered, setUndelivered] = useState<{ message: string; link: string } | null>(null)
+  const [linkCopied, setLinkCopied] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Pending invitations state
@@ -106,6 +111,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
     e.preventDefault()
     setError(null)
     setSuccess(null)
+    setUndelivered(null)
 
     if (!effectiveProjectId) {
       setError('Please select a project. If you have not created one, create a project first.')
@@ -124,7 +130,11 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         username_or_email: trimmed,
         role,
       })
-      if (res.status === 'invited') {
+      if (res.status === 'invited' && res.email_sent === false && res.invite_link) {
+        setUndelivered({ message: res.message || 'The invitation email could not be sent.', link: res.invite_link })
+        setLinkCopied(false)
+        refreshPendingInvitations(effectiveProjectId)
+      } else if (res.status === 'invited') {
         setSuccess(
           res.message ||
             `Invitation email sent to ${res.email}! A 7-day invite link has been dispatched.`
@@ -151,9 +161,16 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
   const handleResend = async (invitationId: number, email: string) => {
     setResendingId(invitationId)
     setError(null)
+    setSuccess(null)
+    setUndelivered(null)
     try {
       const res = await projectsApi.resendInvitation(effectiveProjectId, invitationId)
-      setSuccess(res.detail || `Invitation email resent to ${email}!`)
+      if (res.email_sent === false && res.invite_link) {
+        setUndelivered({ message: res.detail, link: res.invite_link })
+        setLinkCopied(false)
+      } else {
+        setSuccess(res.detail || `Invitation email resent to ${email}!`)
+      }
       refreshPendingInvitations(effectiveProjectId)
     } catch (err) {
       setError(extractErrorMessage(err))
@@ -243,6 +260,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
               setActiveTab('invite')
               setError(null)
               setSuccess(null)
+              setUndelivered(null)
             }}
             className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
               activeTab === 'invite'
@@ -258,6 +276,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
               setActiveTab('pending')
               setError(null)
               setSuccess(null)
+              setUndelivered(null)
               if (effectiveProjectId) refreshPendingInvitations(effectiveProjectId)
             }}
             className={`pb-2.5 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
@@ -280,6 +299,32 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
           <div role="alert" className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
             <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
             <div className="flex-1 leading-snug">{error}</div>
+          </div>
+        )}
+
+        {undelivered && (
+          <div role="alert" className="mt-4 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+              <div className="flex-1 leading-snug">{undelivered.message}</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                readOnly
+                value={undelivered.link}
+                aria-label="Invite link"
+                onFocus={(e) => e.target.select()}
+                className="flex-1 min-w-0 rounded-md border border-amber-200 dark:border-amber-900 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-700 dark:text-slate-200"
+              />
+              <button
+                type="button"
+                onClick={async () => setLinkCopied(await copyToClipboard(undelivered.link))}
+                className="flex items-center gap-1 rounded-md bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 cursor-pointer"
+              >
+                <Copy className="h-3 w-3" />
+                {linkCopied ? 'Copied!' : 'Copy link'}
+              </button>
+            </div>
           </div>
         )}
 

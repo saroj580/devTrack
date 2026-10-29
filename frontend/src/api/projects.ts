@@ -7,6 +7,7 @@ import type {
   Project,
   ProjectInvitation,
   ProjectMember,
+  ResendInvitationResponse,
   UpdateProjectData,
 } from './types'
 
@@ -83,8 +84,8 @@ export const projectsApi = {
   async resendInvitation(
     projectId: number,
     invitationId: number
-  ): Promise<{ detail: string }> {
-    const response = await apiClient.post<{ detail: string }>(
+  ): Promise<ResendInvitationResponse> {
+    const response = await apiClient.post<ResendInvitationResponse>(
       `/api/projects/${projectId}/invitations/${invitationId}/resend/`
     )
     return response.data
